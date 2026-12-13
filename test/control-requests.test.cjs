@@ -91,7 +91,7 @@ test('queue failures: an outcome that cannot be written keeps the request; a lef
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'control-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const { d, st } = deps();
-  fs.writeFileSync(path.join(dir, '.done'), 'a file where the folder should be'); // the write fails
+  fs.mkdirSync(path.join(dir, '.done', 'a.json', 'x'), { recursive: true }); // the write fails
   fs.writeFileSync(path.join(dir, 'a.json'), JSON.stringify({ action: 'wake', agents: ['idle'] }));
   await processControlRequests(dir, d);
   assert.ok(fs.existsSync(path.join(dir, '.in-progress', 'a.json')), 'input kept');
@@ -106,4 +106,60 @@ test('queue failures: an outcome that cannot be written keeps the request; a lef
   await processControlRequests(dir, d);
   assert.deepEqual(st.slept, []);
   assert.ok(fs.existsSync(path.join(dir, '.failed', 'b.json')));
+});
+
+test('a symlinked outcome or queue directory is refused: nothing runs, nothing is written outside', async (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'control-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const outside = path.join(base, 'outside'); fs.mkdirSync(outside);
+  const request = JSON.stringify({ action: 'hibernate-all', force: true });
+  const { d, st } = deps();
+  for (const sub of ['.done', '.failed', '.in-progress']) {
+    const dir = path.join(base, `q${sub}`); fs.mkdirSync(dir);
+    fs.symlinkSync(outside, path.join(dir, sub));
+    fs.writeFileSync(path.join(dir, 'a.json'), request);
+    await processControlRequests(dir, d);
+    assert.ok(fs.existsSync(path.join(dir, 'a.json')), sub);
+  }
+  fs.writeFileSync(path.join(outside, 'b.json'), request);
+  fs.symlinkSync(outside, path.join(base, 'linked'));
+  await processControlRequests(path.join(base, 'linked'), d);
+  assert.deepEqual(st.slept, []);
+  assert.deepEqual(fs.readdirSync(outside), ['b.json']);
+  assert.ok(st.logs.every((l) => l.refused));
+});
+
+test('a request with an odd name is ignored', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'control-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { d, st } = deps();
+  for (const f of ['.hidden.json', 'has space.json']) fs.writeFileSync(path.join(dir, f), '{"action":"hibernate-all","force":true}');
+  await processControlRequests(dir, d);
+  assert.deepEqual(st.slept, []);
+});
+
+test('only god gets the queue in its sandbox and prompt; it is outside the hive', (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'control-'));
+  const [home, harness, appData] = ['home', 'harness', 'appdata'].map((n) => path.join(base, n));
+  for (const x of [home, harness, appData]) fs.mkdirSync(x);
+  const prev = process.env.HOME;
+  process.env.HOME = home;
+  t.after(() => { process.env.HOME = prev; fs.rmSync(base, { recursive: true, force: true }); });
+  const { HiveManager } = loadTs('src/main/hive.ts');
+  const m = new HiveManager(() => harness, undefined, () => appData);
+  m.ensureHive();
+  const queue = m.controlQueueDir();
+  assert.ok(queue.startsWith(home) && !queue.startsWith(m.root()));
+  assert.equal(fs.statSync(queue).mode & 0o777, 0o700);
+  const writable = (id, isGod) => m.sandboxWritableDirs({ id, isGod }, path.join(m.root(), 'agents', id), m.root());
+  const prompt = (id, isGod) => m.injectedPrompt({ id, name: id, isGod }, path.join(m.root(), 'agents', id), m.root(), false, false);
+  assert.ok(writable('god', true).includes(queue));
+  assert.ok(prompt('god', true).includes(queue));
+  for (const [id, isGod] of [['a1', false], ['a1', true], ['god', false]]) {
+    assert.ok(!writable(id, isGod).includes(queue), `${id} ${isGod}`);
+    assert.ok(!prompt(id, isGod).includes(queue), `${id} ${isGod}`);
+  }
+  fs.rmSync(queue, { recursive: true });
+  fs.symlinkSync(base, queue);
+  assert.equal(m.controlQueueDir(), null);
 });

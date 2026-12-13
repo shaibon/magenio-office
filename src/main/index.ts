@@ -6999,13 +6999,13 @@ function hibernateFacts(agentId: string, a: ReturnType<typeof hive.registry>['ag
   };
 }
 
-/** God's emergency requests (`<hive>/control-requests/`), see controlRequests.ts. */
+/** God's emergency requests (hive.controlQueueDir()), see controlRequests.ts. */
 const controlDeps: ControlDeps = {
   agents: () => {
     const reg = hive.registry();
     return Object.entries(reg.agents ?? {}).filter(([, a]) => a && !a.archived).map(([id, a]) => {
       const ptyId = ptyForAgent(id);
-      return { id, isGod: id === reg.godId || !!a.isGod, isWorker: liveWorkers.has(id) || (!!ptyId && liveWorkers.has(ptyId)) };
+      return { id, isGod: id === 'god', isWorker: liveWorkers.has(id) || (!!ptyId && liveWorkers.has(ptyId)) };
     });
   },
   softHold: (id) => emergencyHold(hibernateFacts(id, hive.registry().agents[id], Date.now(), hive.tasks())),
@@ -7027,10 +7027,11 @@ const controlDeps: ControlDeps = {
 let controlTimer: ReturnType<typeof setInterval> | null = null;
 let controlBusy = false;
 async function runControlBeat(): Promise<void> {
-  const root = hive.root();
-  if (controlBusy || !hive.enabled() || !root) return;
+  if (controlBusy || !hive.enabled()) return;
+  const queue = hive.controlQueueDir();
+  if (!queue) return;
   controlBusy = true;
-  try { await processControlRequests(join(root, 'control-requests'), controlDeps); }
+  try { await processControlRequests(queue, controlDeps); }
   catch (e) { console.error('[control beat]', e); }
   finally { controlBusy = false; }
 }
@@ -7078,8 +7079,6 @@ function armAlwaysOnBeats(): void {
   workerWakeTimer = setInterval(() => { try { runWorkerWakeBeat(); } catch (e) { console.error('[worker-wake beat]', e); } }, WORKER_WAKE_POLL_MS);
   if (hibernateTimer) clearInterval(hibernateTimer);
   hibernateTimer = setInterval(() => { try { runHibernateBeat(); } catch (e) { console.error('[hibernate beat]', e); } }, 60_000);
-  const root = hive.root();
-  if (root) { try { mkdirSync(join(root, 'control-requests'), { recursive: true }); } catch { /* noop */ } }
   if (controlTimer) clearInterval(controlTimer);
   controlTimer = setInterval(() => { void runControlBeat(); }, 3_000);
   runWorkerWakeBeat(); // catch-up on arm — power-resume re-arms and drains the backlog

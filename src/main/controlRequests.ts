@@ -1,16 +1,36 @@
 /**
- * EMERGENCY CONTROL: god drops `<hive>/control-requests/<id>.json`, main executes it and moves the file to
+ * EMERGENCY CONTROL: god drops `<queue>/<id>.json`, main executes it and moves the file to
  * `.done/` (with the outcome per agent) or `.failed/` (with the reason); while it runs it sits in `.in-progress/`. Same file-based shape as
  * spawn-requests. Two actions: `hibernate-all` and `wake`. Nothing here deletes or changes an agent: a
  * hibernated agent keeps its session, identity, memory, inbox and worktree. Electron-free; index.ts wires it.
  *
- * Trust: like spawn-requests, anything that can write the hive root can write a request. The worst a forged
- * one does is put agents to sleep or wake them.
+ * Trust: the queue (HiveManager.controlQueueDir) is app-owned, outside the hive root; only god's sandbox
+ * lists it as writable. That stops sandboxed writes only, not an agent that runs without a sandbox.
  */
-import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const MAX_REQUEST_BYTES = 64 * 1024;
+/** Request files the queue accepts: `<id>.json`, plain characters, no leading dot. */
+const REQUEST_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}\.json$/;
+
+/** Create `d` (0700) if missing; throw unless it is a real directory, never a link to one. */
+export function ownDir(d: string): void {
+  try { mkdirSync(d, { mode: 0o700 }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e; }
+  if (!lstatSync(d).isDirectory()) throw new Error(`${d} is not a plain directory: refused`);
+  chmodSync(d, 0o700);
+}
+
+/** Parse a request without following a link (O_NONBLOCK: a FIFO must not stall the main process). */
+function readRequest(path: string): unknown {
+  if (!lstatSync(path).isFile()) throw new Error('not a regular file of a sane size');
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size > MAX_REQUEST_BYTES) throw new Error('not a regular file of a sane size');
+    return JSON.parse(readFileSync(fd, 'utf8'));
+  } finally { closeSync(fd); }
+}
 
 export interface ControlDeps {
   /** Every non-archived agent in the registry. */
@@ -62,9 +82,10 @@ export async function runControl(raw: unknown, deps: ControlDeps): Promise<Agent
 function finish(dir: string, f: string, body: { request: unknown; error?: string; results?: AgentOutcome[] }): boolean {
   const out = join(dir, body.error ? '.failed' : '.done');
   try {
-    mkdirSync(out, { recursive: true });
+    ownDir(out);
     const tmp = join(out, `.${f}.tmp`);
-    writeFileSync(tmp, JSON.stringify({ ...body, finishedAt: new Date().toISOString() }, null, 2), { flag: 'w' });
+    try { unlinkSync(tmp); } catch { /* none left over */ }
+    writeFileSync(tmp, JSON.stringify({ ...body, finishedAt: new Date().toISOString() }, null, 2), { flag: 'wx', mode: 0o600 });
     renameSync(tmp, join(out, f));
   } catch { return false; }
   try { unlinkSync(join(dir, '.in-progress', f)); } catch { /* already gone */ }
@@ -72,8 +93,10 @@ function finish(dir: string, f: string, body: { request: unknown; error?: string
 }
 
 const list = (dir: string): string[] => {
-  try { return readdirSync(dir).filter((f) => f.endsWith('.json')).sort(); } catch { return []; }
+  try { return readdirSync(dir).filter((f) => REQUEST_NAME.test(f)).sort(); } catch { return []; }
 };
+
+let lastRefusal = '';
 
 /** One pass over the queue; the caller never runs two at once. A request is moved to `.in-progress/` BEFORE
  *  it runs, so it never runs twice and is never lost: it leaves that folder only when its outcome is written.
@@ -81,10 +104,19 @@ const list = (dir: string): string[] => {
  *  not re-run: an emergency order must not act hours later. */
 export async function processControlRequests(dir: string, deps: ControlDeps): Promise<void> {
   const busy = join(dir, '.in-progress');
+  try {
+    for (const d of [dir, busy, join(dir, '.done'), join(dir, '.failed')]) ownDir(d);
+  } catch (e) {
+    const error = (e as Error).message;
+    if (error !== lastRefusal) deps.log({ kind: 'control-request', refused: error });
+    lastRefusal = error;
+    return; // nothing runs while the queue is not what it should be
+  }
+  lastRefusal = '';
   for (const f of list(busy)) {
     const id = f.replace(/\.json$/, '');
     let request: unknown = null;
-    try { if (lstatSync(join(busy, f)).isFile()) request = JSON.parse(readFileSync(join(busy, f), 'utf8')); } catch { /* unreadable */ }
+    try { request = readRequest(join(busy, f)); } catch { /* unreadable */ }
     if (finish(dir, f, { request, error: 'interrupted before the outcome was written: check log.jsonl and fleet.json, then send it again if still needed' })) {
       deps.log({ kind: 'control-request', id, error: 'interrupted' });
     }
@@ -92,15 +124,10 @@ export async function processControlRequests(dir: string, deps: ControlDeps): Pr
   for (const f of list(dir)) {
     const from = join(busy, f);
     try {
-      mkdirSync(busy, { recursive: true });
       renameSync(join(dir, f), from);
     } catch { continue; } // cannot claim it: do not run it
     let raw: unknown; let error: string | null = null;
-    try {
-      const st = lstatSync(from);
-      if (!st.isFile() || st.size > MAX_REQUEST_BYTES) throw new Error('not a regular file of a sane size');
-      raw = JSON.parse(readFileSync(from, 'utf8'));
-    } catch (e) { error = (e as Error).message; }
+    try { raw = readRequest(from); } catch (e) { error = (e as Error).message; }
     let results: AgentOutcome[] = [];
     if (!error) {
       try { results = await runControl(raw, deps); } catch (e) { error = (e as Error).message; }
