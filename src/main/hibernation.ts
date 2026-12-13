@@ -257,6 +257,14 @@ export class Hibernator<Recipe> {
     return true;
   }
 
+  /** A restore that finds its agent already asleep (renderer reload, Restore button) leaves it asleep:
+   *  nothing is spawned, and the terminal id the renderer now holds wakes it on input. */
+  keepAsleep(agentId: string, ptyId: string): boolean {
+    if (!this.isSleeper(agentId) || this.d.ptyFor(agentId)) return false;
+    this.sleepers.set(ptyId, agentId);
+    return true;
+  }
+
   /** Idempotent, rate-limited wake. Authority is the in-process sleeper record, NOT the registry
    *  flag: agents can write registry.json, so a flag on its own (forged for a live peer, or left
    *  over from a previous run) never causes a respawn — it is cleared instead. */

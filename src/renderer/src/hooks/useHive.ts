@@ -1173,7 +1173,8 @@ export function useHive(config: HarnessConfig | null): void {
   //     own selection changes (addAgent selects each restored agent) must not wake the whole team (t-285).
   useEffect(() => {
     if (!config?.onboardingComplete) return;
-    let last: string | null = null;
+    // The selection a (re)loaded window starts with is restored state, not a click: Cmd+R must not wake it.
+    let last: string | null = useStore.getState().selectedId;
     return useStore.subscribe((s) => {
       const id = s.selectedId;
       const wakes = selectionWakes(last, id, isRestoringTeam());

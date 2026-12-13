@@ -377,6 +377,7 @@ const workerWake = new WorkerWakeWatchdog();
  *  the live app's owner window; an app restart respawns through the renderer's normal restore. */
 /** Agents whose boot restore already asked to start asleep this run: honoured once (security L1). */
 const bootRestoreSeen = new Set<string>();
+const bootQueued = new Map<string, ReturnType<typeof spawnAgentCore>>();
 const bootStagger = createBootStagger(() => readConfig().bootSpawnConcurrency ?? 3, 5_000);
 const hibernateRecipes = new Map<string, { opts: AgentSpawnOptions; owner: Electron.WebContents | null }>();
 /** One wake per agent however many events race, at most 3 spawning at once. */
@@ -3348,7 +3349,7 @@ function startAgentAsleep(opts: AgentSpawnOptions, pristine: AgentSpawnOptions, 
     const id = opts.hive.id;
     // A second restore (renderer reload, Restore button) finds the sleeper this run already registered: it
     // stays asleep. Falling through to a normal spawn woke the whole team at once.
-    if (hibernator.sleeperOf(opts.id) === id) {
+    if (hibernator.keepAsleep(id, opts.id)) {
       const known = hibernateRecipes.get(id);
       if (known) known.owner = owner;
       return true;
@@ -3422,7 +3423,15 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     return { ok: true, cwd: opts.cwd, asleep: true };
   }
   // The restore spawns that remain (mail, `doing` card, no session) start a few at a time.
-  if (opts.bootRestore) return bootStagger(() => spawnAgentCore({ ...pristine, bootRestore: undefined }, owner));
+  if (opts.bootRestore) {
+    // A reload while the queue is still draining asks again for an agent not spawned yet: same spawn.
+    let queued = bootQueued.get(opts.id);
+    if (!queued) {
+      queued = bootStagger(() => spawnAgentCore({ ...pristine, bootRestore: undefined }, owner)).finally(() => { bootQueued.delete(opts.id); });
+      bootQueued.set(opts.id, queued);
+    }
+    return queued;
+  }
   // Which CLI is this? Explicit wins; else inferred from the binary
   // (claude/codex/grok/agy). Non-Claude providers skip every Claude-only spawn step
   // below. Persist the resolved provider onto opts (+ hive meta) so the registry

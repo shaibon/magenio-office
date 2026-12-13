@@ -490,9 +490,10 @@ test('wiring (t-283 security): boot-asleep is once-per-agent, collision-safe, un
 
 test('boot: a second restore keeps the sleeper asleep; the other restore spawns are staggered', () => {
   const body = SRC.slice(SRC.indexOf('function startAgentAsleep('), SRC.indexOf('/** Core agent-spawn logic'));
-  const again = body.indexOf('if (hibernator.sleeperOf(opts.id) === id) {');
+  const again = body.indexOf('if (hibernator.keepAsleep(id, opts.id)) {');
   assert.ok(again > 0 && again < body.indexOf('bootRestoreSeen.has(id)'), 'checked before the once-per-run guard');
-  assert.match(SRC, /if \(opts\.bootRestore\) return bootStagger\(\(\) => spawnAgentCore\(\{ \.\.\.pristine, bootRestore: undefined \}, owner\)\);/);
+  assert.match(SRC, /queued = bootStagger\(\(\) => spawnAgentCore\(\{ \.\.\.pristine, bootRestore: undefined \}, owner\)\)/);
+  assert.match(SRC, /let queued = bootQueued\.get\(opts\.id\);/, 'a reload mid-queue joins the pending spawn');
 });
 
 test('boot stagger: at most N starting at once, the slot is held after the spawn returns, failures release it', async () => {
@@ -503,4 +504,22 @@ test('boot stagger: at most N starting at once, the slot is held after the spawn
   assert.deepEqual(await Promise.all([0, 1, 2, 3, 4].map(job)), [0, 'err', 2, 3, 4]);
   assert.equal(started.filter(([, at]) => at < 20).length, 2, 'only two in the first wave');
   assert.ok(started[4][1] >= 45, 'the fifth waits for two holds');
+});
+
+test('UI reload: the second restore of a sleeper spawns and wakes nothing, and its new terminal id still wakes it', async () => {
+  const { h, st } = fakeApp();
+  st.live.clear();
+  assert.equal(h.startAsleep('pam', 'pty-pam', {}, 'boot-asleep'), true);
+  assert.equal(h.keepAsleep('pam', 'pty-pam'), true);
+  assert.equal(h.keepAsleep('pam', 'pty-pam-2'), true);
+  assert.deepEqual(st.spawns, []);
+  assert.equal(st.hibernated, true);
+  assert.equal(h.sleeperOf('pty-pam-2'), 'pam');
+  const awake = fakeApp();
+  assert.equal(awake.h.keepAsleep('pam', 'pty-pam'), false, 'an agent that is not asleep is none of its business');
+});
+
+test('UI reload: the selection the window starts with is not a click', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/hooks/useHive.ts'), 'utf8');
+  assert.match(src, /let last: string \| null = useStore\.getState\(\)\.selectedId;/);
 });
