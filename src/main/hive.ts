@@ -4140,6 +4140,23 @@ request is NOT failed or deleted, it waits in \`spawn-requests/\` and runs if th
 If a request of yours has sat there without moving, that is why, and it is a decision to raise with the
 human rather than retry. Route work to an agent already on the floor first either way.
 
+## Emergency: hibernate or wake agents (orchestrator)
+When the machine is drowning (load, swap, a spawn storm) you can put the team to sleep yourself. Write
+ONE JSON file into \`control-requests/<id>.json\` in the hive root; the app runs it within seconds.
+
+\`\`\`json
+{ "action": "hibernate-all", "except": ["<agent id>"], "force": false }
+{ "action": "wake", "agents": ["<agent id>"] }
+\`\`\`
+
+\`force: false\` leaves awake whoever is mid-turn, has a \`doing\` card, unread mail, a pending question or
+is frozen. \`force: true\` closes everybody except you, the \`except\` list and ephemeral workers (a worker
+with no process would be reaped). A hibernated agent keeps its session, memory, inbox and worktree. Mail
+already in its inbox does not wake it again; NEW mail, a click or \`wake\` does, so avoid broadcasts during
+the emergency. Scheduled compacts and heartbeats never wake a sleeper. The result, one line per agent with
+the reason when skipped, lands in \`control-requests/.done/<id>.json\` (\`.failed/\` if the request is
+invalid). An app restart forgets the mail hold: agents with unread mail start normally.
+
 ## Scheduled triggers — automations (broker)
 If your environment has \`MD_BROKER_URL\` and \`MD_BROKER_TOKEN\` you can manage recurring
 triggers (the Schedules list in the app) over the loopback broker; send the token as

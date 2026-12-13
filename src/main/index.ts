@@ -99,6 +99,7 @@ import { orphansToArchive, restorableRosterIds, shieldedButUnrestored, fallbackA
 import { buildWorkerLaunch } from './workerLaunch';
 import { ControlRegistry } from './control';
 import { WorkerWakeWatchdog, WORKER_WAKE_REPORT_MS, activityEvidenceAt, type WorkerWakeFacts } from './workerWake';
+import { MassHold, processControlRequests, type ControlDeps } from './controlRequests';
 import { holdReason, countDoingCards, startAsleep, createBootStagger, manualHibernateAllowed, WakeGate, Hibernator, type HibernateFacts, type StartAsleepFacts } from './hibernation';
 import { inboxNudgeText } from '../shared/hiveNudge';
 import { resolveGodName } from '../shared/godIdentity';
@@ -3933,6 +3934,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       opts: { ...pristine, cwd: wt ?? pristine.cwd, isolate: false, resume: true, resumeSessionId: undefined, wakeReason: undefined },
       owner
     });
+    massHold.release(opts.hive.id);
     if (!opts.wakeReason) hibernator.forget(opts.hive.id); // a respawn that is not our wake supersedes the sleeper
     try { if (hive.registry().agents[opts.hive.id]?.hibernated) hive.setHibernated(opts.hive.id, false, { reason: opts.wakeReason ?? 'respawn', resumeLost: !didResume }); } catch { /* best-effort */ }
   }
@@ -6839,7 +6841,7 @@ function runWorkerWakeBeat(): void {
   for (const [agentId, a] of Object.entries(reg.agents)) {
     if (agentId === reg.godId || a?.archived) continue;
     // A sleeper with mail wakes; the normal nudge below then delivers it once it has booted.
-    if (a?.hibernated || hibernator.isSleeper(agentId)) { if (hive.inbox(agentId).length > 0 && !control.snapshot(agentId).autoDeliveryPaused) void wakeAgent(agentId, 'inbox'); if (hibernator.isSleeper(agentId)) continue; }
+    if (a?.hibernated || hibernator.isSleeper(agentId)) { if (massHold.freshMail(agentId, inboxIds(agentId)) > 0 && !control.snapshot(agentId).autoDeliveryPaused) void wakeAgent(agentId, 'inbox'); if (hibernator.isSleeper(agentId)) continue; }
     const ptyId = ptyForAgent(agentId);
     if (!ptyId) continue;
     const snap = control.snapshot(agentId);
@@ -6937,6 +6939,7 @@ const hibernator = new Hibernator<{ opts: AgentSpawnOptions; owner: Electron.Web
   },
   notify: (agentId, ptyId, hibernated, recipe) => {
     try {
+      if (!hibernated) massHold.release(agentId);
       if (hibernated) {
         const wc = recipe?.owner && !recipe.owner.isDestroyed() ? recipe.owner : liveWebContents();
         wc?.send(`pty:data:${ptyId}`, '\r\n\x1b[2m─ hibernated (idle) — wakes on mail, click or input ─\x1b[0m\r\n');
@@ -6946,7 +6949,7 @@ const hibernator = new Hibernator<{ opts: AgentSpawnOptions; owner: Electron.Web
     } catch { /* window gone */ }
   },
   // A frozen agent (operator: process alive, no automatic delivery) is never auto-woken by mail.
-  inboxCount: (id) => (control.snapshot(id).autoDeliveryPaused ? 0 : hive.inbox(id).length)
+  inboxCount: (id) => (control.snapshot(id).autoDeliveryPaused ? 0 : massHold.freshMail(id, inboxIds(id)))
 }, wakeGate);
 /** Closing a SLEEPER's pty (Restart & Continue, close tab, voice kill). The process is already
  *  gone, so the normal teardown has nothing to reap and everything to lose: it would force-remove
@@ -6956,6 +6959,7 @@ const hibernator = new Hibernator<{ opts: AgentSpawnOptions; owner: Electron.Web
 function closeSleeper(ptyId: string): boolean {
   const agentId = hibernator.sleeperOf(ptyId);
   if (!agentId) return false;
+  massHold.release(agentId);
   hibernator.forget(agentId);
   try { hive.setHibernated(agentId, false, { reason: 'closed-while-asleep' }); } catch { /* best-effort */ }
   try { hive.setArchived(agentId, true); } catch { /* best-effort */ }
@@ -6963,7 +6967,74 @@ function closeSleeper(ptyId: string): boolean {
 }
 
 const hibernateAgent = (agentId: string, reason: string): boolean => hibernator.hibernate(agentId, reason);
-const wakeAgent = (agentId: string, reason: string): Promise<boolean> => hibernator.wake(agentId, reason);
+const massHold = new MassHold();
+const inboxIds = (id: string): string[] => hive.inbox(id).map((m) => m.id);
+const wakeAgent = (agentId: string, reason: string): Promise<boolean> =>
+  massHold.blocks(agentId, reason, inboxIds(agentId)) ? Promise.resolve(false) : hibernator.wake(agentId, reason);
+
+/** What the hibernation rules look at for one agent. */
+function hibernateFacts(agentId: string, a: ReturnType<typeof hive.registry>['agents'][string], now: number, ledger: unknown): HibernateFacts {
+  const reg = hive.registry();
+  const ptyId = ptyForAgent(agentId);
+  const snap = control.snapshot(agentId);
+  return {
+    agentId,
+    isGod: agentId === reg.godId || !!a.isGod,
+    isWorker: !!ptyId && liveWorkers.has(ptyId),
+    onHold: !!a.onHold,
+    autoDeliveryPaused: snap.autoDeliveryPaused,
+    paused: snap.paused,
+    halted: snap.halted,
+    ptyId,
+    hasRecipe: hibernateRecipes.has(agentId),
+    hasSession: !!resumableSession(agentId),
+    lastOutputAt: ptyId ? (ptyManager.lastOutputAt(ptyId) ?? 0) : 0,
+    spawnedAt: ptyId ? workerWake.spawnedAtFor(ptyId) : 0,
+    lastTurnWasStop: workerWake.lastTurnWasStop(agentId),
+    lastTurnAt: workerWake.authTurnHookAt(agentId),
+    hooksSeen: workerWake.hooksSeen(agentId),
+    hitlRecently: workerWake.hitlRecently(agentId, now),
+    inboxCount: hive.inbox(agentId).length,
+    doingCards: countDoingCards(ledger, agentId)
+  };
+}
+
+/** God's emergency requests (`<hive>/control-requests/`), see controlRequests.ts. */
+const controlDeps: ControlDeps = {
+  agents: () => {
+    const reg = hive.registry();
+    return Object.entries(reg.agents ?? {}).filter(([, a]) => a && !a.archived).map(([id, a]) => {
+      const ptyId = ptyForAgent(id);
+      return { id, isGod: id === reg.godId || !!a.isGod, isWorker: liveWorkers.has(id) || (!!ptyId && liveWorkers.has(ptyId)) };
+    });
+  },
+  // The idle rules with no idle wait: mid-turn, doing card, mail, frozen, question pending, ...
+  softHold: (id) => holdReason(hibernateFacts(id, hive.registry().agents[id], Date.now(), hive.tasks()), { minutes: Number.MIN_VALUE, optOut: [] }),
+  hibernate: (id) => {
+    const why = hibernator.whyNot(id);
+    if (why) return why;
+    massHold.hold(id, inboxIds(id));
+    if (hibernateAgent(id, 'god-emergency')) return null;
+    massHold.release(id);
+    return 'failed';
+  },
+  wake: async (id) => {
+    if (!hibernator.isSleeper(id)) return 'not-asleep';
+    massHold.release(id);
+    return (await wakeAgent(id, 'god-wake')) ? null : 'failed';
+  },
+  log: (event) => hive.appendLog(event)
+};
+let controlTimer: ReturnType<typeof setInterval> | null = null;
+let controlBusy = false;
+async function runControlBeat(): Promise<void> {
+  const root = hive.root();
+  if (controlBusy || !hive.enabled() || !root) return;
+  controlBusy = true;
+  try { await processControlRequests(join(root, 'control-requests'), controlDeps); }
+  catch (e) { console.error('[control beat]', e); }
+  finally { controlBusy = false; }
+}
 
 /** Reaper: hibernate opted-in agents that have been genuinely idle. Pure decision in
  *  hibernation.ts; this only gathers the facts. */
@@ -6982,28 +7053,7 @@ function runHibernateBeat(): void {
   const ledger = hive.tasks();
   for (const [agentId, a] of Object.entries(reg.agents)) {
     if (!a || a.archived || a.hibernated) continue;
-    const ptyId = ptyForAgent(agentId);
-    const snap = control.snapshot(agentId);
-    const facts: HibernateFacts = {
-      agentId,
-      isGod: agentId === reg.godId || !!a.isGod,
-      isWorker: !!ptyId && liveWorkers.has(ptyId),
-      onHold: !!a.onHold,
-      autoDeliveryPaused: snap.autoDeliveryPaused,
-      paused: snap.paused,
-      halted: snap.halted,
-      ptyId,
-      hasRecipe: hibernateRecipes.has(agentId),
-      hasSession: !!resumableSession(agentId),
-      lastOutputAt: ptyId ? (ptyManager.lastOutputAt(ptyId) ?? 0) : 0,
-      spawnedAt: ptyId ? workerWake.spawnedAtFor(ptyId) : 0,
-      lastTurnWasStop: workerWake.lastTurnWasStop(agentId),
-      lastTurnAt: workerWake.authTurnHookAt(agentId),
-      hooksSeen: workerWake.hooksSeen(agentId),
-      hitlRecently: workerWake.hitlRecently(agentId, now),
-      inboxCount: hive.inbox(agentId).length,
-      doingCards: countDoingCards(ledger, agentId)
-    };
+    const facts = hibernateFacts(agentId, a, now, ledger);
     const hold = holdReason(facts, { minutes, optOut }, now);
     // One line per change of hold (not per beat) so a smoke run explains itself.
     if (hibernateHoldLast.get(agentId) !== (hold ?? 'go')) {
@@ -7029,6 +7079,10 @@ function armAlwaysOnBeats(): void {
   workerWakeTimer = setInterval(() => { try { runWorkerWakeBeat(); } catch (e) { console.error('[worker-wake beat]', e); } }, WORKER_WAKE_POLL_MS);
   if (hibernateTimer) clearInterval(hibernateTimer);
   hibernateTimer = setInterval(() => { try { runHibernateBeat(); } catch (e) { console.error('[hibernate beat]', e); } }, 60_000);
+  const root = hive.root();
+  if (root) { try { mkdirSync(join(root, 'control-requests'), { recursive: true }); } catch { /* noop */ } }
+  if (controlTimer) clearInterval(controlTimer);
+  controlTimer = setInterval(() => { void runControlBeat(); }, 3_000);
   runWorkerWakeBeat(); // catch-up on arm — power-resume re-arms and drains the backlog
   // The hook socket is the whole control plane; a session where it is silently
   // unbound looks exactly like "no workers have spawned yet" (#277). Verify it
