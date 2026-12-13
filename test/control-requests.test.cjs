@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const loadTs = require('./load-ts.cjs');
 
+const { emergencyHold, holdReason } = loadTs('src/main/hibernation.ts');
 const { runControl, processControlRequests, MassHold } = loadTs('src/main/controlRequests.ts');
 
 function deps() {
@@ -71,4 +72,38 @@ test('emergency sleepers: old mail and queued lines do not wake them, new mail d
   assert.equal(h.blocks('pam', 'queued-message', ['m1', 'm2']), false);
   h.release('pam');
   assert.equal(h.freshMail('pam', ['m1']), 1);
+});
+
+test('force:false never closes an open turn, however long it has been silent', () => {
+  const NOW = 10_000_000;
+  const min = 60_000;
+  const facts = { agentId: 'a', isGod: false, isWorker: false, onHold: false, autoDeliveryPaused: false, paused: false, halted: false,
+    ptyId: 'p', hasRecipe: true, hasSession: true, spawnedAt: NOW - 120 * min, lastOutputAt: NOW - 16 * min,
+    lastTurnWasStop: false, lastTurnAt: NOW - 30 * min, hooksSeen: true, hitlRecently: false, inboxCount: 0, doingCards: 0 };
+  assert.equal(holdReason(facts, { minutes: Number.MIN_VALUE, optOut: [] }, NOW), null, 'the reaper would call it wedged');
+  assert.equal(emergencyHold(facts, NOW), 'mid-turn');
+  assert.equal(emergencyHold({ ...facts, hooksSeen: false, lastTurnAt: 0 }, NOW), 'mid-turn', 'no hook channel: never known to be over');
+  assert.equal(emergencyHold({ ...facts, lastTurnWasStop: true }, NOW), null, 'stopped');
+  assert.equal(emergencyHold({ ...facts, lastTurnAt: 0 }, NOW), null, 'hooked and never took a turn');
+});
+
+test('queue failures: an outcome that cannot be written keeps the request; a leftover is failed, never re-run', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'control-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { d, st } = deps();
+  fs.writeFileSync(path.join(dir, '.done'), 'a file where the folder should be'); // the write fails
+  fs.writeFileSync(path.join(dir, 'a.json'), JSON.stringify({ action: 'wake', agents: ['idle'] }));
+  await processControlRequests(dir, d);
+  assert.ok(fs.existsSync(path.join(dir, '.in-progress', 'a.json')), 'input kept');
+  assert.equal(st.logs.at(-1).outcomeNotWritten, true);
+  // next pass (or next app start): reported, not executed again
+  await processControlRequests(dir, d);
+  assert.deepEqual(st.woken, ['idle']);
+  assert.match(JSON.parse(fs.readFileSync(path.join(dir, '.failed', 'a.json'), 'utf8')).error, /interrupted/);
+  assert.equal(fs.existsSync(path.join(dir, '.in-progress', 'a.json')), false);
+  // a crash mid-run leaves only the claimed file behind
+  fs.writeFileSync(path.join(dir, '.in-progress', 'b.json'), JSON.stringify({ action: 'hibernate-all', force: true }));
+  await processControlRequests(dir, d);
+  assert.deepEqual(st.slept, []);
+  assert.ok(fs.existsSync(path.join(dir, '.failed', 'b.json')));
 });

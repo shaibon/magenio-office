@@ -99,6 +99,14 @@ export function holdReason(f: HibernateFacts, cfg: HibernateConfig, now = Date.n
   return null;
 }
 
+/** Pure: why god's emergency `force: false` leaves this agent awake. The idle rules with no idle wait,
+ *  plus ANY turn not concluded by a Stop, however long it has been silent: the idle reaper's mid-turn cap
+ *  (a wedged CLI) does not apply here, and without a hook channel a turn is never known to be over. */
+export function emergencyHold(f: HibernateFacts, now = Date.now()): HibernateHold | null {
+  const open = !f.lastTurnWasStop && !(f.hooksSeen && f.lastTurnAt <= 0);
+  return holdReason(f, { minutes: Number.MIN_VALUE, optOut: [] }, now) ?? (open ? 'mid-turn' : null);
+}
+
 /** Pure: may the operator's "hibernate now" act on this agent? It skips the idle rules only. God,
  *  workers, archived rows and FROZEN agents (process alive on purpose, a separate feature) are refused;
  *  a per-agent opt-out only means "not automatically", so an explicit click still works. */

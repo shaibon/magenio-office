@@ -4155,7 +4155,7 @@ with no process would be reaped). A hibernated agent keeps its session, memory, 
 already in its inbox does not wake it again; NEW mail, a click or \`wake\` does, so avoid broadcasts during
 the emergency. Scheduled compacts and heartbeats never wake a sleeper. The result, one line per agent with
 the reason when skipped, lands in \`control-requests/.done/<id>.json\` (\`.failed/\` if the request is
-invalid). An app restart forgets the mail hold: agents with unread mail start normally.
+invalid, or cut off by a crash or quit: it is not run again, resend it if still needed). An app restart forgets the mail hold: agents with unread mail start normally.
 
 ## Scheduled triggers — automations (broker)
 If your environment has \`MD_BROKER_URL\` and \`MD_BROKER_TOKEN\` you can manage recurring

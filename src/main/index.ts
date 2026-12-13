@@ -100,7 +100,7 @@ import { buildWorkerLaunch } from './workerLaunch';
 import { ControlRegistry } from './control';
 import { WorkerWakeWatchdog, WORKER_WAKE_REPORT_MS, activityEvidenceAt, type WorkerWakeFacts } from './workerWake';
 import { MassHold, processControlRequests, type ControlDeps } from './controlRequests';
-import { holdReason, countDoingCards, startAsleep, createBootStagger, manualHibernateAllowed, WakeGate, Hibernator, type HibernateFacts, type StartAsleepFacts } from './hibernation';
+import { emergencyHold, holdReason, countDoingCards, startAsleep, createBootStagger, manualHibernateAllowed, WakeGate, Hibernator, type HibernateFacts, type StartAsleepFacts } from './hibernation';
 import { inboxNudgeText } from '../shared/hiveNudge';
 import { resolveGodName } from '../shared/godIdentity';
 import { fetchHireManifest, readHireManifestFiles } from './hire';
@@ -7008,8 +7008,7 @@ const controlDeps: ControlDeps = {
       return { id, isGod: id === reg.godId || !!a.isGod, isWorker: liveWorkers.has(id) || (!!ptyId && liveWorkers.has(ptyId)) };
     });
   },
-  // The idle rules with no idle wait: mid-turn, doing card, mail, frozen, question pending, ...
-  softHold: (id) => holdReason(hibernateFacts(id, hive.registry().agents[id], Date.now(), hive.tasks()), { minutes: Number.MIN_VALUE, optOut: [] }),
+  softHold: (id) => emergencyHold(hibernateFacts(id, hive.registry().agents[id], Date.now(), hive.tasks())),
   hibernate: (id) => {
     const why = hibernator.whyNot(id);
     if (why) return why;
