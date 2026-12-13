@@ -114,20 +114,19 @@ export interface StartAsleepFacts {
   isGod: boolean;
   isWorker: boolean;
   frozen: boolean;
-  /** The registry flag from the last run: it was asleep when the app closed. */
-  wasHibernated: boolean;
   hasSession: boolean;
   inboxCount: number;
   doingCards: number;
 }
 
-/** Pure: should the boot restore leave this agent ASLEEP instead of spawning its CLI? Only an agent
- *  that was already hibernated when the app closed (an idle one reaches that state after the
- *  configured minutes), with a session to resume, no mail and no `doing` card. Everything else
- *  starts normally; a frozen agent is the freeze feature's business, not ours. */
+/** Pure: should the boot restore leave this agent ASLEEP instead of spawning its CLI? Every restored
+ *  agent with a session to resume, no mail and no `doing` card. It does not matter whether it was
+ *  already asleep when the app closed: a run shorter than the idle threshold (restart, crash, rebuild)
+ *  never hibernates anybody, and requiring it booted the whole team at once. God, workers and frozen
+ *  agents start as usual (frozen is the freeze feature's business, not ours). */
 export function startAsleep(f: StartAsleepFacts): boolean {
   if (!f.allowed || f.isGod || f.isWorker || f.frozen) return false;
-  return f.wasHibernated && f.hasSession && f.inboxCount === 0 && f.doingCards === 0;
+  return f.hasSession && f.inboxCount === 0 && f.doingCards === 0;
 }
 
 /** Count `doing` cards assigned to an agent in a tasks.json ledger. */
@@ -170,6 +169,18 @@ export class WakeGate {
     this.running--;
     this.waiters.shift()?.();
   }
+}
+
+/** Boot stagger: at most `max` restore spawns starting at once. A spawn returns as soon as the process
+ *  exists, while the CLI and its MCP servers are still loading, so the slot is held `holdMs` longer. */
+export function createBootStagger(max: () => number, holdMs: number) {
+  let running = 0;
+  const queue: Array<() => void> = [];
+  const next = (): void => { while (running < Math.max(1, max() || 1) && queue.length) { running++; queue.shift()!(); } };
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    await new Promise<void>((resolve) => { queue.push(resolve); next(); });
+    try { return await task(); } finally { setTimeout(() => { running--; next(); }, holdMs); }
+  };
 }
 
 /** What the lifecycle needs from the app; index.ts wires the real ones, tests wire fakes. */

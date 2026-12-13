@@ -98,9 +98,8 @@ import { latestDeepcodeSession, deepcodeActivity, type DeepcodeActivity } from '
 import { orphansToArchive, restorableRosterIds, shieldedButUnrestored, fallbackAction, batchState } from './bootSweep';
 import { buildWorkerLaunch } from './workerLaunch';
 import { ControlRegistry } from './control';
-import { SleepMarker } from './sleepMarker';
 import { WorkerWakeWatchdog, WORKER_WAKE_REPORT_MS, activityEvidenceAt, type WorkerWakeFacts } from './workerWake';
-import { holdReason, countDoingCards, startAsleep, manualHibernateAllowed, WakeGate, Hibernator, type HibernateFacts, type StartAsleepFacts } from './hibernation';
+import { holdReason, countDoingCards, startAsleep, createBootStagger, manualHibernateAllowed, WakeGate, Hibernator, type HibernateFacts, type StartAsleepFacts } from './hibernation';
 import { inboxNudgeText } from '../shared/hiveNudge';
 import { resolveGodName } from '../shared/godIdentity';
 import { fetchHireManifest, readHireManifestFiles } from './hire';
@@ -376,19 +375,9 @@ const workerWake = new WorkerWakeWatchdog();
  *  request (so a wake spawns exactly like the original) re-pointed at the worktree that actually
  *  exists, with isolate off (never re-cut a worktree) and resume on. In memory only — a wake needs
  *  the live app's owner window; an app restart respawns through the renderer's normal restore. */
-/** Main-owned sleep record (security L2): outside every agent-writable root, unlike registry.json. */
-const sleepMarker = new SleepMarker(join(app.getPath('userData'), 'hibernated-agents.json'), () => hive.root());
 /** Agents whose boot restore already asked to start asleep this run: honoured once (security L1). */
 const bootRestoreSeen = new Set<string>();
-/** hive.setHibernated + the main-owned marker kept in step. */
-function setHibernatedMarked(id: string, on: boolean, info?: { sessionId?: string; resumeLost?: boolean; reason?: string }): boolean {
-  const r = hive.setHibernated(id, on, info).ok;
-  if (r) {
-    if (on) { const s = info?.sessionId ?? hive.lastSession(id); if (s) sleepMarker.set(id, s); }
-    else sleepMarker.clear(id);
-  }
-  return r;
-}
+const bootStagger = createBootStagger(() => readConfig().bootSpawnConcurrency ?? 3, 5_000);
 const hibernateRecipes = new Map<string, { opts: AgentSpawnOptions; owner: Electron.WebContents | null }>();
 /** One wake per agent however many events race, at most 3 spawning at once. */
 const wakeGate = new WakeGate(3);
@@ -3357,6 +3346,13 @@ function startAgentAsleep(opts: AgentSpawnOptions, pristine: AgentSpawnOptions, 
   try {
     if (!hive.enabled() || !opts.hive) return false;
     const id = opts.hive.id;
+    // A second restore (renderer reload, Restore button) finds the sleeper this run already registered: it
+    // stays asleep. Falling through to a normal spawn woke the whole team at once.
+    if (hibernator.sleeperOf(opts.id) === id) {
+      const known = hibernateRecipes.get(id);
+      if (known) known.owner = owner;
+      return true;
+    }
     // L1: honoured once per agent per run, and never over a pty id that is already live or a sleeper's.
     if (bootRestoreSeen.has(id)) return false;
     bootRestoreSeen.add(id);
@@ -3371,10 +3367,6 @@ function startAgentAsleep(opts: AgentSpawnOptions, pristine: AgentSpawnOptions, 
       isGod: id === reg.godId || !!a.isGod,
       isWorker: liveWorkers.has(id),
       frozen: (cfg.autoDeliveryPausedAgents ?? []).includes(id),
-      // L2: the peer-writable registry flag alone proves nothing; the app's own marker must name the
-      // very session the registry still holds.
-      wasHibernated: !!a.hibernated && sleepMarker.sessionOf(id) !== undefined
-        && sleepMarker.sessionOf(id) === hive.lastSession(id, a.sessionProvider ?? opts.provider),
       hasSession: !!hive.lastSession(id, a.sessionProvider ?? opts.provider),
       inboxCount: hive.inbox(id).length,
       doingCards: countDoingCards(hive.tasks(), id)
@@ -3429,6 +3421,8 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   if (opts.bootRestore && opts.hive?.id && startAgentAsleep(opts, pristine, owner)) {
     return { ok: true, cwd: opts.cwd, asleep: true };
   }
+  // The restore spawns that remain (mail, `doing` card, no session) start a few at a time.
+  if (opts.bootRestore) return bootStagger(() => spawnAgentCore({ ...pristine, bootRestore: undefined }, owner));
   // Which CLI is this? Explicit wins; else inferred from the binary
   // (claude/codex/grok/agy). Non-Claude providers skip every Claude-only spawn step
   // below. Persist the resolved provider onto opts (+ hive meta) so the registry
@@ -3931,8 +3925,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       owner
     });
     if (!opts.wakeReason) hibernator.forget(opts.hive.id); // a respawn that is not our wake supersedes the sleeper
-    sleepMarker.clear(opts.hive.id); // R1: a live process ends the sleep record whether or not a peer left the registry flag
-    try { if (hive.registry().agents[opts.hive.id]?.hibernated) setHibernatedMarked(opts.hive.id, false, { reason: opts.wakeReason ?? 'respawn', resumeLost: !didResume }); } catch { /* best-effort */ }
+    try { if (hive.registry().agents[opts.hive.id]?.hibernated) hive.setHibernated(opts.hive.id, false, { reason: opts.wakeReason ?? 'respawn', resumeLost: !didResume }); } catch { /* best-effort */ }
   }
   if (res.ok && opts.hive?.id) hive.clearCrashed(opts.hive.id);
   if (res.ok) analytics.track('agent_spawned', { provider });
@@ -6919,7 +6912,7 @@ const hibernator = new Hibernator<{ opts: AgentSpawnOptions; owner: Electron.Web
   recipeFor: (id) => hibernateRecipes.get(id),
   sessionFor: (id) => resumableSession(id),
   isHibernated: (id) => !!hive.registry().agents[id]?.hibernated,
-  setHibernated: (id, on, info) => setHibernatedMarked(id, on, info),
+  setHibernated: (id, on, info) => hive.setHibernated(id, on, info).ok,
   // ptyManager.kill reaps the detached MCP servers and sweeps the process group (no leaked tree);
   // it removes the session first, so no pty:exit reaches the renderer — it is not a death.
   killPty: (ptyId) => ptyManager.kill(ptyId).ok,
@@ -6955,7 +6948,7 @@ function closeSleeper(ptyId: string): boolean {
   const agentId = hibernator.sleeperOf(ptyId);
   if (!agentId) return false;
   hibernator.forget(agentId);
-  try { setHibernatedMarked(agentId, false, { reason: 'closed-while-asleep' }); } catch { /* best-effort */ }
+  try { hive.setHibernated(agentId, false, { reason: 'closed-while-asleep' }); } catch { /* best-effort */ }
   try { hive.setArchived(agentId, true); } catch { /* best-effort */ }
   return true;
 }

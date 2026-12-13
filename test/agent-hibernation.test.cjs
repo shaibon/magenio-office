@@ -15,7 +15,7 @@ const loadTs = require('./load-ts.cjs');
 // A HiveManager given an app-data dir migrates/creates agent config under ~/.mdagents: never the real one.
 process.env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'md-home-'));
 
-const { holdReason, countDoingCards, startAsleep, manualHibernateAllowed, WakeGate, Hibernator, HIBERNATE_BOOT_GRACE_MS, HIBERNATE_MID_TURN_CAP_MS } = loadTs('src/main/hibernation.ts');
+const { holdReason, countDoingCards, startAsleep, manualHibernateAllowed, createBootStagger, WakeGate, Hibernator, HIBERNATE_BOOT_GRACE_MS, HIBERNATE_MID_TURN_CAP_MS } = loadTs('src/main/hibernation.ts');
 const { WorkerWakeWatchdog } = loadTs('src/main/workerWake.ts');
 const { HiveManager } = loadTs('src/main/hive.ts');
 
@@ -313,7 +313,7 @@ test('wiring (index.ts): the light teardown neither archives nor removes the wor
 test('wiring (index.ts): terminal input to a sleeper wakes it; mail wakes it; spawn clears the flag', () => {
   assert.match(SRC, /hibernator\.sleeperOf\(id\)[\s\S]{0,120}wakeAgent\(sleeper, 'terminal-input'\)/);
   assert.match(SRC, /a\?\.hibernated \|\| hibernator\.isSleeper\(agentId\)\) \{ if \(hive\.inbox\(agentId\)\.length > 0 && !control\.snapshot\(agentId\)\.autoDeliveryPaused\) void wakeAgent\(agentId, 'inbox'\)/);
-  assert.match(SRC, /setHibernatedMarked\(opts\.hive\.id, false/);
+  assert.match(SRC, /hive\.setHibernated\(opts\.hive\.id, false/);
   assert.match(SRC, /hibernated: !!a\.hibernated/, 'fleet.json must carry the flag');
 });
 
@@ -427,10 +427,10 @@ test('wiring (t-283): a frozen agent is neither auto-hibernated nor auto-woken; 
 });
 
 // t-283: selective app-start.
-const SA = { agentId: 'pam', allowed: true, isGod: false, isWorker: false, frozen: false, wasHibernated: true, hasSession: true, inboxCount: 0, doingCards: 0 };
-test('selective start: only a previously hibernated, drained, resumable, non-frozen agent stays asleep', () => {
+const SA = { agentId: 'pam', allowed: true, isGod: false, isWorker: false, frozen: false, hasSession: true, inboxCount: 0, doingCards: 0 };
+test('selective start: only a drained, resumable, non-frozen agent stays asleep', () => {
   assert.equal(startAsleep(SA), true);
-  for (const o of [{ allowed: false }, { isGod: true }, { isWorker: true }, { frozen: true }, { wasHibernated: false }, { hasSession: false }, { inboxCount: 1 }, { doingCards: 1 }]) {
+  for (const o of [{ allowed: false }, { isGod: true }, { isWorker: true }, { frozen: true }, { hasSession: false }, { inboxCount: 1 }, { doingCards: 1 }]) {
     assert.equal(startAsleep({ ...SA, ...o }), false, JSON.stringify(o));
   }
 });
@@ -472,15 +472,11 @@ test('t-283 I1: mail that lands while an agent is registered asleep at boot wake
   assert.deepEqual(st.spawns, [[true, 'mail-during-start-asleep']]);
 });
 
-test('wiring (t-283 security): boot-asleep is once-per-agent, collision-safe, marker-backed, un-archives first', () => {
+test('wiring (t-283 security): boot-asleep is once-per-agent, collision-safe, un-archives first', () => {
   const body = SRC.slice(SRC.indexOf('function startAgentAsleep('), SRC.indexOf('/** Core agent-spawn logic'));
   // L1
   assert.match(body, /bootRestoreSeen\.has\(id\)[\s\S]{0,120}bootRestoreSeen\.add\(id\)/);
   assert.match(body, /ptyManager\.list\(\)\.some\(\(p\) => p\.id === opts\.id\) \|\| hibernator\.sleeperOf\(opts\.id\) \|\| hibernator\.isSleeper\(id\)/);
-  // L2
-  assert.match(body, /sleepMarker\.sessionOf\(id\) === hive\.lastSession\(/);
-  assert.match(SRC, /function setHibernatedMarked[\s\S]{0,400}sleepMarker\.set\(id, s\)[\s\S]{0,120}sleepMarker\.clear\(id\)/);
-  assert.equal((SRC.match(/hive\.setHibernated\(/g) || []).length, 1, 'every other writer goes through setHibernatedMarked');
   // L3
   assert.ok(body.indexOf('hive.setArchived(id, false)') > 0 && body.indexOf('hive.setArchived(id, false)') < body.indexOf('hibernator.startAsleep('), 'un-archive before the sleeper is registered');
   assert.match(body, /agents\[id\]\?\.archived\) return false/);
@@ -491,8 +487,20 @@ test('wiring (t-283 security): boot-asleep is once-per-agent, collision-safe, ma
   assert.match(SRC, /agent:setHibernateOptOut[\s\S]{0,700}Object\.hasOwn\(regAgents, agentId\)[\s\S]{0,300}cur\.size >= 500/);
 });
 
-test('wiring (t-283 R1): every successful spawn clears the sleep marker, independent of the registry flag', () => {
-  assert.match(SRC, /sleepMarker\.clear\(opts\.hive\.id\);[^\n]*\n\s*try \{ if \(hive\.registry\(\)\.agents\[opts\.hive\.id\]\?\.hibernated\)/);
-  const i = SRC.indexOf('sleepMarker.clear(opts.hive.id);');
-  assert.ok(SRC.lastIndexOf('if (res.ok && opts.hive?.id) {', i) > SRC.lastIndexOf('ptyManager.spawn(opts, owner)'), 'inside the res.ok block');
+
+test('boot: a second restore keeps the sleeper asleep; the other restore spawns are staggered', () => {
+  const body = SRC.slice(SRC.indexOf('function startAgentAsleep('), SRC.indexOf('/** Core agent-spawn logic'));
+  const again = body.indexOf('if (hibernator.sleeperOf(opts.id) === id) {');
+  assert.ok(again > 0 && again < body.indexOf('bootRestoreSeen.has(id)'), 'checked before the once-per-run guard');
+  assert.match(SRC, /if \(opts\.bootRestore\) return bootStagger\(\(\) => spawnAgentCore\(\{ \.\.\.pristine, bootRestore: undefined \}, owner\)\);/);
+});
+
+test('boot stagger: at most N starting at once, the slot is held after the spawn returns, failures release it', async () => {
+  const run = createBootStagger(() => 2, 25);
+  const started = [];
+  const t0 = Date.now();
+  const job = (n) => run(async () => { started.push([n, Date.now() - t0]); if (n === 1) throw new Error('boom'); return n; }).catch(() => 'err');
+  assert.deepEqual(await Promise.all([0, 1, 2, 3, 4].map(job)), [0, 'err', 2, 3, 4]);
+  assert.equal(started.filter(([, at]) => at < 20).length, 2, 'only two in the first wave');
+  assert.ok(started[4][1] >= 45, 'the fifth waits for two holds');
 });

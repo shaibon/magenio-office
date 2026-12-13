@@ -443,6 +443,8 @@ export interface HarnessConfig {
   agentHibernateMinutes?: number;
   /** Per-agent opt-out: these agent ids are never hibernated. God never is either. */
   hibernateOptOutAgents?: string[];
+  /** How many agents the boot restore may be starting at once (each holds its slot a few seconds). */
+  bootSpawnConcurrency?: number;
   /** Registered integrations (Phase 2) — labeled REST endpoints workers reach through
    *  the loopback secret broker. METADATA ONLY: each record carries a `secretRef`
    *  handle, never the secret value (secrets live encrypted in a separate file via
@@ -644,6 +646,7 @@ const DEFAULTS: HarnessConfig = {
   agentHibernateEnabled: true,
   agentHibernateMinutes: 15,
   hibernateOptOutAgents: [],
+  bootSpawnConcurrency: 3,
   integrations: [],
   defaultWorkerTokenCap: 0, // 0 = unlimited (human directive: NO per-worker cap)
   semanticMemory: true,
