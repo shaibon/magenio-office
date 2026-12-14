@@ -1726,7 +1726,8 @@ export class HiveManager {
    */
   recordSession(agentId: string, sessionId: string): void {
     const root = this.root();
-    if (!root || !sessionId) return;
+    // The proxy bridge's `proxy-…` id only keys the cost ledger: no CLI can resume it.
+    if (!root || !sessionId || sessionId.startsWith('proxy-')) return;
     try {
       const reg = this.registry();
       const agent = reg.agents[agentId];

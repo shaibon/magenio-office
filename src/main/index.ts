@@ -95,6 +95,7 @@ import { buildTempHistory, type TempHistoryInput, type TempLogEvent, type TempRe
 import { RosterStore } from './roster';
 import { fleetActivity } from '../shared/fleetActivity';
 import { latestDeepcodeSession, deepcodeActivity, type DeepcodeActivity } from './deepcodeSession';
+import { ownQwenSession } from './qwenSession';
 import { orphansToArchive, restorableRosterIds, shieldedButUnrestored, fallbackAction, batchState } from './bootSweep';
 import { buildWorkerLaunch } from './workerLaunch';
 import { ControlRegistry } from './control';
@@ -3369,7 +3370,9 @@ function startAgentAsleep(opts: AgentSpawnOptions, pristine: AgentSpawnOptions, 
       isGod: id === reg.godId || !!a.isGod,
       isWorker: liveWorkers.has(id),
       frozen: (cfg.autoDeliveryPausedAgents ?? []).includes(id),
-      hasSession: !!hive.lastSession(id, a.sessionProvider ?? opts.provider),
+      hasSession: !!(opts.provider === 'qwen'
+        ? qwenResumeSession(id, opts.cwd)
+        : hive.lastSession(id, a.sessionProvider ?? opts.provider)),
       inboxCount: hive.inbox(id).length,
       doingCards: countDoingCards(hive.tasks(), id)
     };
@@ -3794,7 +3797,8 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     // resumeSessionId was read ONLY in the Claude branch, so a Codex agent
     // silently ignored it and started a brand-new empty session.
     const typedSid = typeof opts.resumeSessionId === 'string' ? opts.resumeSessionId.trim() : '';
-    const sid = typedSid || (opts.resume === true ? hive.lastSession(opts.hive.id, provider) : undefined);
+    const sid = typedSid || (opts.resume !== true ? undefined
+      : provider === 'qwen' ? qwenResumeSession(opts.hive.id, opts.cwd) : hive.lastSession(opts.hive.id, provider));
     if (sid && rf) {
       const args = opts.args ?? [];
       if (!args.includes(rf)) { args.push(rf, sid); opts.args = args; didResume = true; }
@@ -6903,11 +6907,22 @@ function runWorkerWakeBeat(): void {
   }
 }
 
+/** qwen's newest chat for the agent's own folder, recorded in the registry. None when another qwen
+ *  agent works in the same folder: its chats cannot be told apart, so this one stays awake. */
+function qwenResumeSession(id: string, cwd: string | undefined): string | undefined {
+  if (!cwd) return undefined;
+  const found = ownQwenSession(id, cwd, Object.values(hive.registry().agents),
+    process.env.QWEN_RUNTIME_DIR || process.env.QWEN_HOME || join(homedir(), '.qwen'));
+  if (found) hive.recordSession(id, found);
+  return found;
+}
+
 /** The session a wake would resume. Hooks record it for Claude/Codex; DeepCode's hook carries none, so its
  *  newest thread file in the agent's own project dir is recorded here (t-286). Other providers: unchanged. */
 function resumableSession(id: string): string | undefined {
   const a = hive.registry().agents[id];
   const recipeOpts = hibernateRecipes.get(id)?.opts;
+  if ((recipeOpts?.provider ?? a?.provider) === 'qwen') return qwenResumeSession(id, recipeOpts?.cwd ?? a?.cwd);
   const known = hive.lastSession(id, a?.sessionProvider ?? recipeOpts?.provider);
   if (known) return known;
   if (!a || (a.provider ?? recipeOpts?.provider) !== 'deepcode') return undefined;

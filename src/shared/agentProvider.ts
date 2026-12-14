@@ -350,7 +350,7 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     initialPromptFlag: '-i',
     // qwen-code's Token Plan model for the orchestrator.
     recommendedOrchestratorModel: 'qwen3.8-max',
-    resumeFlag: undefined
+    resumeFlag: '--resume' // id read from qwen's own chat files (qwenSession.ts)
   },
   {
     // OpenCode — the TypeScript AI coding agent (opencode.ai / anomalyco/opencode,
