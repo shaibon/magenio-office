@@ -48,8 +48,9 @@ const { spawn } = require('node:child_process');
 const [bin, cwd] = process.argv.slice(1);
 const p = spawn(bin, ['app-server', '--listen', 'stdio://'], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
 let err = '';
+let answered = false;
 p.stderr.on('data', (d) => { err = (err + d).slice(-300); });
-const fail = (why) => { process.stderr.write(why + (err ? ': ' + err.trim() : ''), () => process.exit(1)); };
+const fail = (why) => { if (!answered) process.stderr.write(why + (err ? ': ' + err.trim() : ''), () => process.exit(1)); };
 p.stdin.on('error', () => {}); // codex gone before we wrote: 'close' says why
 p.on('error', (e) => fail('codex did not start (' + e.message + ')'));
 const send = (o) => p.stdin.write(JSON.stringify(o) + '\\n');
@@ -59,7 +60,9 @@ p.stdout.on('data', (d) => {
   let i;
   while ((i = buf.indexOf('\\n')) >= 0) {
     const line = buf.slice(0, i); buf = buf.slice(i + 1);
-    if (line.includes('"id":2')) { process.stdout.write(line); p.kill(); process.exit(0); }
+    // Exit only once the reply is flushed: on macOS a pipe write is asynchronous and
+    // process.exit() cuts it at whatever the pipe buffer held.
+    if (line.includes('"id":2')) { answered = true; process.stdout.write(line, () => { p.kill(); process.exit(0); }); }
   }
 });
 p.on('close', (code) => fail('codex app-server exited (' + code + ')'));
@@ -82,7 +85,7 @@ function probe(codexBin: string, home: string, cwd: string, env: NodeJS.ProcessE
 /** The reply's hooks; throws with codex's own words when it answered with an error. */
 function hooksOrThrow(out: string): ListedHook[] {
   const hooks = parseHooksList(out);
-  if (!hooks.length) throw new Error(`no hooks in codex's reply: ${out.slice(0, 300)}`);
+  if (!hooks.length) throw new Error(`no hooks in codex's reply (${out.length} chars): ${out.slice(0, 300)}`);
   return hooks;
 }
 

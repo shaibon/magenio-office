@@ -167,3 +167,14 @@ test('the real probe reports why codex failed instead of failing silently', { sk
   assert.throws(() => listCodexHooks(bin, base, base, process.execPath, process.env), why);
   await assert.rejects(listCodexHooksAsync(bin, base, base, process.execPath, process.env), why);
 });
+
+test('a hooks/list reply bigger than the pipe buffer arrives whole, even if codex quits right after it', { skip: process.platform === 'win32' }, async () => {
+  const { listCodexHooks, listCodexHooksAsync } = loadTs('src/main/codexHookTrust.ts');
+  const reply = `{ id: 2, result: { data: [{ hooks: Array.from({ length: 300 }, (_, i) => ({ key: 'k' + i, command: 'x'.repeat(900), currentHash: 'sha256:' + 'a'.repeat(64) })) }] } }`;
+  for (const [name, after] of [['big-codex', ''], ['quitting-codex', 'process.exit(0)']]) {
+    const bin = path.join(base, name);
+    fs.writeFileSync(bin, `#!${process.execPath}\nprocess.stdin.on('data', (d) => { if (String(d).includes('"id":2')) process.stdout.write(JSON.stringify(${reply}) + '\\n', () => { ${after} }); });\nsetTimeout(() => {}, 20000);\n`, { mode: 0o755 });
+    assert.equal(listCodexHooks(bin, base, base, process.execPath, process.env).length, 300, name);
+    assert.equal((await listCodexHooksAsync(bin, base, base, process.execPath, process.env)).length, 300, name);
+  }
+});
