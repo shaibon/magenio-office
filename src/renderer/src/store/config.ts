@@ -306,7 +306,8 @@ let CATALOG: ModelCatalog = BAKED;
  *  Returns whether anything actually changed, so the caller can skip a pointless
  *  event on the overwhelmingly common "nothing new" path. */
 export function applyRemoteModelCatalog(remote: ModelCatalog | null): boolean {
-  const next: ModelCatalog = remote
+  // A copy older than this build must not undo it (ISO strings sort by date).
+  const next: ModelCatalog = remote && (remote.revision ?? '') >= (BAKED.revision ?? '')
     ? { version: BAKED.version, providers: { ...BAKED.providers, ...remote.providers } }
     : BAKED;
   if (JSON.stringify(next) === JSON.stringify(CATALOG)) return false;

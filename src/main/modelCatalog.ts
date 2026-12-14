@@ -17,7 +17,7 @@ import { getText } from './fetchText';
 import { parseModelCatalog, type ModelCatalog } from '../shared/modelCatalogPayload';
 
 const CATALOG_URL =
-  'https://raw.githubusercontent.com/chaitanyagiri/munder-difflin/main/docs/model-catalog.json';
+  'https://raw.githubusercontent.com/shaibon/magenio-office/main/docs/model-catalog.json';
 
 /** Models ship on a human timescale, and a stale list costs the user nothing —
  *  every command field in the app stays editable. Six hours matches the hero
@@ -45,7 +45,8 @@ export async function loadModelCatalog(
       // a previous build wrote; a schema bump or a hand-edit must not reach the
       // pickers unchecked just because it once passed.
       const catalog = parseModelCatalog(read?.catalog);
-      if (catalog && typeof read.fetchedAt === 'number') {
+      // A copy fetched from another address (or before the address was recorded) is dropped.
+      if (catalog && typeof read.fetchedAt === 'number' && read.url === CATALOG_URL) {
         cached = { catalog, fetchedAt: read.fetchedAt };
       }
     }
@@ -64,7 +65,7 @@ export async function loadModelCatalog(
     const payload = { catalog, fetchedAt: Date.now() };
     try {
       mkdirSync(dirname(cachePath), { recursive: true });
-      writeFileSync(cachePath, JSON.stringify(payload));
+      writeFileSync(cachePath, JSON.stringify({ ...payload, url: CATALOG_URL }));
     } catch { /* the cache is an optimisation, not the feature */ }
     return { ...payload, stale: false };
   } catch {

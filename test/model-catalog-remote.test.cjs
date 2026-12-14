@@ -22,6 +22,8 @@ const { applyRemoteModelCatalog, modelsForProvider, agentModels } =
   loadTs('src/renderer/src/store/config.ts');
 
 const ok = (providers) => ({ version: CATALOG_SCHEMA_VERSION, providers });
+/** A remote copy recent enough to be applied over this build's. */
+const overlay = (providers) => ({ ...ok(providers), revision: baked.revision });
 
 /** Every test that changes the live catalog must put it back, or the next file
  *  in the run inherits a catalog that never shipped. */
@@ -150,7 +152,7 @@ test('version bounds survive the parse', () => {
 
 test('a remote provider replaces that list; the others keep the baked one', () => {
   const before = modelsForProvider('codex');
-  assert.ok(applyRemoteModelCatalog(parseModelCatalog(ok({
+  assert.ok(applyRemoteModelCatalog(parseModelCatalog(overlay({
     claude: [{ id: 'claude-next-9', label: 'Next 9' }]
   }))));
   assert.deepEqual(modelsForProvider('claude'), [{ id: 'claude-next-9', label: 'Next 9' }]);
@@ -160,14 +162,14 @@ test('a remote provider replaces that list; the others keep the baked one', () =
 test('the Claude-only surfaces read the overlay, not a snapshot', () => {
   // agentModels() is a function precisely because a const array would have been
   // captured at module load and would still be showing the baked list here.
-  applyRemoteModelCatalog(parseModelCatalog(ok({
+  applyRemoteModelCatalog(parseModelCatalog(overlay({
     claude: [{ id: 'claude-next-9', label: 'Next 9' }]
   })));
   assert.deepEqual(agentModels(), [{ id: 'claude-next-9', label: 'Next 9' }]);
 });
 
 test('clearing the overlay restores the models the build shipped with', () => {
-  applyRemoteModelCatalog(parseModelCatalog(ok({ claude: [{ id: 'x', label: 'X' }] })));
+  applyRemoteModelCatalog(parseModelCatalog(overlay({ claude: [{ id: 'x', label: 'X' }] })));
   assert.equal(applyRemoteModelCatalog(null), true);
   assert.deepEqual(
     modelsForProvider('claude').map((m) => m.id),
@@ -176,13 +178,13 @@ test('clearing the overlay restores the models the build shipped with', () => {
 });
 
 test('applying the same catalog twice reports no change', () => {
-  const remote = parseModelCatalog(ok({ claude: [{ id: 'x', label: 'X' }] }));
+  const remote = parseModelCatalog(overlay({ claude: [{ id: 'x', label: 'X' }] }));
   assert.equal(applyRemoteModelCatalog(remote), true);
   assert.equal(applyRemoteModelCatalog(remote), false, 'no pointless re-render event');
 });
 
 test('the version filter still runs over remote entries', () => {
-  applyRemoteModelCatalog(parseModelCatalog(ok({
+  applyRemoteModelCatalog(parseModelCatalog(overlay({
     claude: [
       { id: 'always', label: 'Always' },
       { id: 'later', label: 'Later', minAppVersion: '99.0.0' }
@@ -197,4 +199,35 @@ test('the version filter still runs over remote entries', () => {
   } finally {
     delete globalThis.__APP_VERSION__;
   }
+});
+
+// ─── revision and origin ────────────────────────────────────────────────────
+
+test('a remote copy older than the build, or without a revision, is not applied', () => {
+  const next = (revision) => parseModelCatalog({ version: 1, revision, providers: { claude: [{ id: 'claude-next-9', label: 'Next 9' }] } });
+  for (const old of [undefined, '2000-01-01', 'zzz']) {
+    assert.equal(applyRemoteModelCatalog(next(old)), false, String(old));
+  }
+  for (const fresh of [baked.revision, '2999-01-01']) {
+    applyRemoteModelCatalog(next(fresh));
+    assert.deepEqual(modelsForProvider('claude'), [{ id: 'claude-next-9', label: 'Next 9' }], fresh);
+    applyRemoteModelCatalog(null);
+  }
+  assert.equal(require('../docs/model-catalog.json').revision, baked.revision);
+});
+
+test('the catalog comes from this fork, and a cache from another address is dropped', async (t) => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const fetched = [];
+  loadTs('src/main/fetchText.ts').getText = async (url) => { fetched.push(url); throw new Error('offline'); };
+  const { loadModelCatalog } = loadTs('src/main/modelCatalog.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const cache = path.join(dir, 'model-catalog.json');
+  const catalog = { version: 1, revision: '2999-01-01', providers: { claude: [{ label: 'X' }] } };
+  fs.writeFileSync(cache, JSON.stringify({ catalog, fetchedAt: Date.now() })); // old upstream cache
+  assert.equal((await loadModelCatalog(cache)).catalog, null);
+  assert.deepEqual(fetched, ['https://raw.githubusercontent.com/shaibon/magenio-office/main/docs/model-catalog.json']);
+  fs.writeFileSync(cache, JSON.stringify({ catalog, fetchedAt: Date.now(), url: fetched[0] }));
+  assert.equal((await loadModelCatalog(cache)).catalog.revision, '2999-01-01');
 });

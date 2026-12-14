@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "revision": "2026-12-14",
   "providers": {
     "claude": [
       { "id": "claude-fable-5-2", "label": "Fable 5.2", "minAppVersion": null, "maxAppVersion": null },

@@ -41,6 +41,9 @@ export interface CatalogModel {
 
 export interface ModelCatalog {
   version: number;
+  /** When the model lists were last edited: ISO date or timestamp. A remote copy
+   *  older than the baked one (or with none) is not applied. */
+  revision?: string;
   providers: Record<string, CatalogModel[]>;
 }
 
@@ -150,5 +153,10 @@ export function parseModelCatalog(raw: unknown): ModelCatalog | null {
   if (kept === 0) return null;
   // Object.create(null) has no prototype, which is the point above, but it also
   // is not a plain object for structuredClone across the IPC boundary.
-  return { version: CATALOG_SCHEMA_VERSION, providers: { ...providers } };
+  const revision = str(o.revision, MAX.version);
+  return {
+    version: CATALOG_SCHEMA_VERSION,
+    ...(revision && /^\d{4}-\d{2}-\d{2}[\d:.TZ]*$/.test(revision) ? { revision } : {}),
+    providers: { ...providers }
+  };
 }
