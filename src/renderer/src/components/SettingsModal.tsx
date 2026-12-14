@@ -349,7 +349,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
       extraWritableDirs: next.dirs.split('\n').map(d => d.trim()).filter(Boolean)
     } } as Partial<HarnessConfig>);
   };
-  const [defaultModelSel, setDefaultModelSel] = useState<string>(cfgX.defaultModel ?? 'claude-fable-5');
+  const [defaultModelSel, setDefaultModelSel] = useState<string>(cfgX.defaultModel ?? 'claude-fable-5-2');
   const saveDefaultModel = (id: string): void => {
     setDefaultModelSel(id);
     stage({ defaultModel: id } as Partial<HarnessConfig>);

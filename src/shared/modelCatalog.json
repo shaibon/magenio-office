@@ -1,16 +1,18 @@
 {
   "version": 1,
-  "revision": "2026-12-14T2",
+  "revision": "2026-12-14T3",
   "providers": {
     "claude": [
       { "id": "claude-fable-5-2", "label": "Fable 5.2", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-fable-5-1", "label": "Fable 5.1", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-fable-5", "label": "Fable 5", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-opus-5-5", "label": "Opus 5.5", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "claude-opus-5-5[1m]", "label": "Opus 5.5 · 1M", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-opus-5", "label": "Opus 5 · 1M", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-opus-4-8", "label": "Opus 4.8", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-opus-4-8[1m]", "label": "Opus 4.8 · 1M", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-sonnet-5-5", "label": "Sonnet 5.5", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "claude-sonnet-5-5[1m]", "label": "Sonnet 5.5 · 1M", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-sonnet-5", "label": "Sonnet 5", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-sonnet-4-6", "label": "Sonnet 4.6", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-sonnet-4-6[1m]", "label": "Sonnet 4.6 · 1M", "minAppVersion": null, "maxAppVersion": null },

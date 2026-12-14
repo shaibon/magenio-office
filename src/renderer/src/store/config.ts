@@ -209,7 +209,7 @@ export interface HarnessConfig {
 /** The Sonnet model with the 1M-token context window — used for Michael's prep
  *  assistant (cheap, large-context context gathering). Mirrors ASSISTANT_MODEL
  *  in src/main/assistant.ts; keep the two in sync. */
-export const ASSISTANT_MODEL = 'claude-sonnet-4-6[1m]';
+export const ASSISTANT_MODEL = 'claude-sonnet-5-5[1m]';
 
 export interface ModelOption {
   /** undefined = use the CLI default (no --model flag) */
