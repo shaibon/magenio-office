@@ -81,13 +81,14 @@ function deps(over = {}) {
     codexLimits: async () => { throw new Error('no daemon'); },
     codexRollouts: () => [],
     deepseekBalance: async () => ({ balance_infos: [{ currency: 'CNY', total_balance: '20', granted_balance: '0', topped_up_balance: '20' }] }),
+    qwenUsage: () => null,
     loadDay: () => day, saveDay: (v) => { day = v; },
     ...over
   };
 }
 
 test('collect: disabled providers skipped; failing sources become n/d with a secret-free reason', async () => {
-  const chips = await collectQuota({ codex: false }, deps({
+  const chips = await collectQuota({ codex: false, qwen: false }, deps({
     claudeUsage: async () => { throw new Error('http-401'); }
   }));
   assert.deepEqual(chips.map((c) => [c.provider, c.ok, c.reason]), [['claude', false, 'http-401'], ['deepseek', true, undefined]]);
@@ -147,4 +148,20 @@ test('collect: expired claude token keeps the last good reading as renewing; wit
   assert.equal(none.ok, false); assert.doesNotMatch(none.reason, /login/);
   const [lost] = await collectQuota({ codex: false, deepseek: false }, deps({ claudeUsage: async () => { throw new Error('no-claude-login'); } }), prev);
   assert.equal(lost.reason, 'no-claude-login');
+});
+
+test('qwen usage: sums the local day only, junk lines skipped, unknown format is null', async () => {
+  const rec = (localDate, totalTokens) => JSON.stringify({ schemaVersion: 1, localDate, totalTokens, model: 'qwen3.8-max' });
+  const text = [rec('2026-10-05', 900), rec('2026-10-06', 13000), 'garbage', rec('2026-10-06', 600), rec('2026-10-06', -5), ''].join('\n');
+  assert.deepEqual(Q.parseQwenUsage(text, '2026-10-06'), { tokens: 13600, requests: 2 });
+  assert.deepEqual(Q.parseQwenUsage('', '2026-10-06'), { tokens: 0, requests: 0 });
+  assert.equal(Q.parseQwenUsage('{"other":1}\n', '2026-10-06'), null);
+  assert.deepEqual([940, 13600, 1_250_000].map(Q.formatTokens), ['940', '14k', '1.3M']);
+
+  const only = { claude: false, codex: false, deepseek: false };
+  const [chip] = await collectQuota(only, deps({ qwenUsage: (month) => (assert.equal(month, '2026-10'), text) }));
+  assert.equal(Q.chipLabel(chip), 'Qwen 14k tok');
+  assert.equal(Q.chipLevel(chip, Q.normalizeProviderQuota({})), 'green');
+  const [none] = await collectQuota(only, deps());
+  assert.deepEqual([none.ok, none.reason, Q.chipLabel(none)], [false, 'no-qwen-data', 'Qwen n/d']);
 });

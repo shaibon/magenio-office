@@ -459,7 +459,7 @@
     "unsavedWarning": "You have unsaved settings. Close anyway and lose them?",
     "quota": {
       "title": "Provider plan quota",
-      "desc": "Pills in the Command Center show how much of each provider's plan quota is used (DeepSeek: remaining credit). Read-only; nothing here consumes quota.",
+      "desc": "Pills in the Command Center show how much of each provider's plan quota is used (DeepSeek: remaining credit; Qwen: tokens used today). Read-only; nothing here consumes quota.",
       "yellow": "Yellow at % used",
       "red": "Red at % used",
       "balanceYellow": "Yellow below balance",
@@ -1836,10 +1836,13 @@
     "balanceTotal": "Balance {{amount}}",
     "balanceSplit": "of which bonus {{bonus}}, topped up {{topped}}",
     "spentToday": "Spent today {{amount}}",
+    "tokensToday": "Today: {{tokens}} tokens, {{requests}} requests",
+    "localCount": "Counted on this computer from qwen-code logs. Not the plan quota.",
     "provider": {
       "claude": "Claude",
       "codex": "Codex",
-      "deepseek": "DeepSeek"
+      "deepseek": "DeepSeek",
+      "qwen": "Qwen"
     }
   }
 }

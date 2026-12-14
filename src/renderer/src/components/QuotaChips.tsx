@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  chipLabel, chipLevel, formatMoney, normalizeProviderQuota, windowLabel, QUOTA_STALE_MS,
+  chipLabel, chipLevel, formatMoney, formatTokens, normalizeProviderQuota, windowLabel, QUOTA_STALE_MS,
   type ProviderQuotaConfig, type QuotaChip, type QuotaLevel
 } from '@shared/providerQuota';
 
@@ -61,7 +61,8 @@ export function QuotaChips(): JSX.Element | null {
             aria-expanded={open === c.provider}
             onClick={() => setOpen(open === c.provider ? null : c.provider)}
             style={{
-              background: c.ok ? LEVEL_BG[level] : 'var(--cth-cream-200)', color: 'var(--cth-ink-900)',
+              // A token count has no limit to compare with, so it is never painted green.
+              background: c.ok && c.kind !== 'tokens' ? LEVEL_BG[level] : 'var(--cth-cream-200)', color: 'var(--cth-ink-900)',
               boxShadow: 'inset 0 0 0 1px var(--cth-ink-700)', border: 0, padding: '2px 6px',
               fontSize: 11, lineHeight: '16px', whiteSpace: 'nowrap', cursor: 'pointer', fontFamily: 'inherit'
             }}
@@ -91,6 +92,12 @@ export function QuotaChips(): JSX.Element | null {
                 <span style={{ color: 'var(--cth-ink-500)' }}>{when(w.resetsAt)}</span>
               </div>
             ))}
+            {c.ok && c.today && (
+              <div>
+                <div>{t('quota.tokensToday', { tokens: formatTokens(c.today.tokens), requests: c.today.requests })}</div>
+                <div style={{ color: 'var(--cth-ink-500)' }}>{t('quota.localCount')}</div>
+              </div>
+            )}
             {c.ok && c.kind === 'balance' && (c.balances ?? []).map((b) => (
               <div key={b.currency}>
                 <div>{t('quota.balanceTotal', { amount: formatMoney(b.total, b.currency) })}</div>

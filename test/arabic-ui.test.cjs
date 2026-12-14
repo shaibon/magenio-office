@@ -207,6 +207,7 @@ test('no Arabic string is left as its English source', () => {
     'quota.provider.claude',                 // product names
     'quota.provider.codex',
     'quota.provider.deepseek',
+    'quota.provider.qwen',
     'onboarding.providerBlurb.claude',       // "Claude Code — Anthropic": two product names
     'onboarding.providerBlurb.codex',
     'onboarding.providerBlurb.antigravity',

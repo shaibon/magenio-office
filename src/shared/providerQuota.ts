@@ -5,13 +5,14 @@
  * classifies, the renderer only ever receives the resulting `QuotaChip`s
  * (percentages, reset times, balances — never a token or key).
  *
- * Two chip kinds so any provider fits the same pill:
+ * Three chip kinds so any provider fits the same pill:
  *   - 'percent': subscription windows (Claude 5h/weekly, Codex primary/secondary)
  *   - 'balance': prepaid credit in a currency (DeepSeek)
+ *   - 'tokens': tokens used today, counted locally (Qwen: no key-based quota API)
  */
 
-export type QuotaProvider = 'claude' | 'codex' | 'deepseek';
-export const QUOTA_PROVIDERS: readonly QuotaProvider[] = ['claude', 'codex', 'deepseek'];
+export type QuotaProvider = 'claude' | 'codex' | 'deepseek' | 'qwen';
+export const QUOTA_PROVIDERS: readonly QuotaProvider[] = ['claude', 'codex', 'deepseek', 'qwen'];
 export type QuotaLevel = 'green' | 'yellow' | 'red';
 
 export interface QuotaWindow {
@@ -32,7 +33,7 @@ export interface QuotaBalance {
 
 export interface QuotaChip {
   provider: QuotaProvider;
-  kind: 'percent' | 'balance';
+  kind: 'percent' | 'balance' | 'tokens';
   /** False = show "n/d" with `reason` as the tooltip. Never carries secrets. */
   ok: boolean;
   reason?: string;
@@ -40,6 +41,8 @@ export interface QuotaChip {
   balances?: QuotaBalance[];
   /** DeepSeek: balance drop since the first reading of the local day, per currency. */
   spentToday?: Record<string, number>;
+  /** Qwen: what qwen-code recorded for the local day. */
+  today?: QwenDay;
   /** Claude: the keychain token has expired and Claude Code will renew it; the values are the last good reading. */
   renewing?: boolean;
   /** Epoch ms of the reading. */
@@ -50,6 +53,7 @@ export interface ProviderQuotaConfig {
   claude: boolean;
   codex: boolean;
   deepseek: boolean;
+  qwen: boolean;
   /** Percent used at/above which a percent chip turns yellow / red. */
   yellow: number;
   red: number;
@@ -60,7 +64,7 @@ export interface ProviderQuotaConfig {
 }
 
 export const DEFAULT_PROVIDER_QUOTA: ProviderQuotaConfig = {
-  claude: true, codex: true, deepseek: true,
+  claude: true, codex: true, deepseek: true, qwen: true,
   yellow: 70, red: 90, balanceYellow: 10, balanceRed: 2, refreshMinutes: 5
 };
 
@@ -79,7 +83,7 @@ export function normalizeProviderQuota(raw: Partial<ProviderQuotaConfig> | undef
   let balanceRed = num(r.balanceRed, 0, 1e9, d.balanceRed);
   if (balanceRed >= balanceYellow) { balanceYellow = d.balanceYellow; balanceRed = d.balanceRed; }
   return {
-    claude: r.claude !== false, codex: r.codex !== false, deepseek: r.deepseek !== false,
+    claude: r.claude !== false, codex: r.codex !== false, deepseek: r.deepseek !== false, qwen: r.qwen !== false,
     yellow, red, balanceYellow, balanceRed,
     refreshMinutes: Math.round(num(r.refreshMinutes, 1, 1440, d.refreshMinutes))
   };
@@ -95,7 +99,7 @@ export function balanceLevel(total: number, cfg: Pick<ProviderQuotaConfig, 'bala
 
 /** Worst level of a chip (green when n/d). */
 export function chipLevel(chip: QuotaChip, cfg: ProviderQuotaConfig): QuotaLevel {
-  if (!chip.ok) return 'green';
+  if (!chip.ok || chip.kind === 'tokens') return 'green';
   if (chip.kind === 'balance') {
     const first = chip.balances?.[0];
     return first ? balanceLevel(first.total, cfg) : 'green';
@@ -112,12 +116,19 @@ export function formatMoney(amount: number, currency: string): string {
   return SYMBOLS[c] ? `${SYMBOLS[c]}${n}` : `${c} ${n}`;
 }
 
-const NAMES: Record<QuotaProvider, string> = { claude: 'Claude', codex: 'Codex', deepseek: 'DeepSeek' };
+const NAMES: Record<QuotaProvider, string> = { claude: 'Claude', codex: 'Codex', deepseek: 'DeepSeek', qwen: 'Qwen' };
+
+/** 940, "39k", "1.2M". */
+export function formatTokens(n: number): string {
+  if (n < 1000) return String(n);
+  return n < 999_500 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`;
+}
 
 /** The pill text: "Claude 62%", "DeepSeek ¥42.10", "Codex n/d". */
 export function chipLabel(chip: QuotaChip): string {
   const name = NAMES[chip.provider];
   if (!chip.ok) return `${name} n/d`;
+  if (chip.kind === 'tokens') return chip.today ? `${name} ${formatTokens(chip.today.tokens)} tok` : `${name} n/d`;
   if (chip.kind === 'balance') {
     const b = chip.balances?.[0];
     return b ? `${name} ${formatMoney(b.total, b.currency)}` : `${name} n/d`;
@@ -209,6 +220,27 @@ export function parseCodexRateLimits(result: unknown, now = Date.now()): QuotaWi
     }, now));
   }
   return out.length ? out : null;
+}
+
+export interface QwenDay { tokens: number; requests: number }
+
+/** qwen-code's `usage/token-usage-YYYY-MM.jsonl`, one line per model request:
+ *  `{ localDate: 'YYYY-MM-DD', totalTokens, … }`. Sums the given local day (0 when idle).
+ *  Null when the text has lines but none looks like a record (the format changed). */
+export function parseQwenUsage(text: string, day: string): QwenDay | null {
+  const out: QwenDay = { tokens: 0, requests: 0 };
+  let lines = 0, records = 0;
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    lines++;
+    let r: { localDate?: unknown; totalTokens?: unknown } | null;
+    try { r = JSON.parse(line); } catch { continue; }
+    const t = r?.totalTokens;
+    if (typeof r?.localDate !== 'string' || typeof t !== 'number' || !Number.isFinite(t) || t < 0) continue;
+    records++;
+    if (r.localDate === day) { out.tokens += t; out.requests++; }
+  }
+  return lines && !records ? null : out;
 }
 
 /** `deepcode` CLI settings text (~/.deepcode/settings.json) → key + https base URL, or null

@@ -2,7 +2,7 @@
  * Provider plan-quota readings (main process only).
  *
  * READ-ONLY, quota-free: Claude's usage endpoint, Codex's local rollout logs and
- * DeepSeek's balance endpoint all report state; none of them runs a model.
+ * DeepSeek's balance endpoint and qwen-code's local usage log all report state; none of them runs a model.
  * Credentials (Claude OAuth token, DeepSeek key) are read here, used for the one
  * request and dropped — they are never returned, logged or sent to the renderer.
  * The renderer only gets `QuotaChip`s (percentages, reset times, balances).
@@ -12,7 +12,7 @@ import { existsSync, readFileSync, readdirSync, statSync, openSync, readSync, cl
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
-  normalizeProviderQuota, parseClaudeUsage, parseCodexRateLimits, parseCodexRollout, parseDeepcodeSettings, parseDeepseekBalance, spentToday,
+  normalizeProviderQuota, parseClaudeUsage, parseCodexRateLimits, parseCodexRollout, parseDeepcodeSettings, parseDeepseekBalance, parseQwenUsage, spentToday,
   type ProviderQuotaConfig, type QuotaChip, type QuotaProvider
 } from '../shared/providerQuota';
 
@@ -24,6 +24,8 @@ export interface QuotaDeps {
   codexLimits: () => Promise<unknown>;
   codexRollouts: () => string[];
   deepseekBalance: () => Promise<unknown>;
+  /** This month's qwen-code usage log ('' when none yet), null when qwen-code has no data dir. */
+  qwenUsage: (month: string) => string | null;
   /** Persisted per-day DeepSeek baseline. */
   loadDay: () => { day: string; first: Record<string, number> } | null;
   saveDay: (v: { day: string; first: Record<string, number> }) => void;
@@ -86,6 +88,16 @@ export async function collectQuota(cfgIn: Partial<ProviderQuotaConfig> | undefin
         chips.push({ provider: 'deepseek', kind: 'balance', ok: true, balances, spentToday: spentToday(base.first, balances), fetchedAt: now });
       }
     } catch (e) { chips.push(na('deepseek', 'balance', (e as Error).message || 'error', now)); }
+  }
+
+  if (cfg.qwen) {
+    const day = localDay(now);
+    try {
+      const text = deps.qwenUsage(day.slice(0, 7));
+      const today = text === null ? null : parseQwenUsage(text, day);
+      chips.push(today ? { provider: 'qwen', kind: 'tokens', ok: true, today, fetchedAt: now }
+        : na('qwen', 'tokens', text === null ? 'no-qwen-data' : 'unexpected-response', now));
+    } catch { chips.push(na('qwen', 'tokens', 'unreadable', now)); }
   }
   return chips;
 }
@@ -194,6 +206,13 @@ function deepcodeSettings(): ReturnType<typeof parseDeepcodeSettings> {
   try { return parseDeepcodeSettings(readFileSync(join(homedir(), '.deepcode', 'settings.json'), 'utf8')); } catch { return null; }
 }
 
+/** ponytail: re-reads the whole month file each refresh; tail it if it ever grows large. */
+function qwenUsage(dir: string, month: string): string | null {
+  if (!existsSync(dir)) return null;
+  const file = join(dir, 'usage', `token-usage-${month}.jsonl`);
+  return existsSync(file) ? readFileSync(file, 'utf8') : '';
+}
+
 export function realDeps(
   userDataDir: string, loginShellEnv: (name: string) => string | null,
   codex: { bin: string; env: NodeJS.ProcessEnv }, storedDeepseekKey: () => string | null
@@ -213,6 +232,8 @@ export function realDeps(
       if (!key) throw new Error('no-deepseek-key: configure the key in Settings → AI Engines or in deepcode');
       return getJson(`${dc?.base ?? 'https://api.deepseek.com'}/user/balance`, { authorization: `Bearer ${key}`, accept: 'application/json' });
     },
+    qwenUsage: (month) => qwenUsage(
+      process.env.QWEN_RUNTIME_DIR || loginShellEnv('QWEN_RUNTIME_DIR') || process.env.QWEN_HOME || loginShellEnv('QWEN_HOME') || join(homedir(), '.qwen'), month),
     loadDay: () => { try { return JSON.parse(readFileSync(dayFile, 'utf8')); } catch { return null; } },
     saveDay: (v) => { try { writeFileSync(dayFile, JSON.stringify(v)); } catch { /* best effort */ } }
   };

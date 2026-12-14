@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { normalizeProviderQuota, type ProviderQuotaConfig, type QuotaProvider } from '@shared/providerQuota';
+import { normalizeProviderQuota, QUOTA_PROVIDERS, type ProviderQuotaConfig } from '@shared/providerQuota';
 
 const inputStyle = {
   width: 64, fontSize: 12, padding: '2px 4px', background: 'var(--cth-cream-50)', color: 'var(--cth-ink-900)',
@@ -27,7 +27,7 @@ export function ProviderQuotaSettings({ value, onChange }: {
   return (
     <div>
       <div style={{ fontSize: 12, color: 'var(--cth-ink-500)', marginBottom: 4 }}>{t('settings.quota.desc')}</div>
-      {(['claude', 'codex', 'deepseek'] as QuotaProvider[]).map((p) => (
+      {QUOTA_PROVIDERS.map((p) => (
         <label key={p} style={{ ...rowStyle, cursor: 'pointer' }}>
           <span style={labelStyle}>{t(`quota.provider.${p}`)}</span>
           <input type="checkbox" checked={v[p]} onChange={(e) => set({ [p]: e.target.checked } as Partial<ProviderQuotaConfig>)} />
