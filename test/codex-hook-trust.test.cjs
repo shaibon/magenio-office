@@ -127,3 +127,43 @@ test('t-191: the agent folder is pre-trusted in its own config.toml, once, witho
   assert.equal((cfg.match(/^\[projects\./gm) || []).length, new Set([cwd, fs.realpathSync(cwd)]).size);
   assert.doesNotMatch(hive['installCodexHooks'](dir, 'a1', '') && fs.readFileSync(path.join(home, 'config.toml'), 'utf8'), /\[projects\./, 'no cwd → no project table');
 });
+
+test('a probe that times out is retried before the CLI starts, and the trust gets written', async () => {
+  const calls = [];
+  const { hive, root, dir, logs } = setup(() => () => { throw new Error('codex app-server did not answer in time'); });
+  hive.codexTrustBackoffMs = [1, 1, 1];
+  let n = 0;
+  hive.codexHookListerAsync = async (home) => {
+    if (++n === 1) throw new Error('codex app-server did not answer in time');
+    return listerFor(calls)(root)(home);
+  };
+  const home = hive['installCodexHooks'](dir, 'a1', '');
+  assert.match(logs[0].detail, /did not answer in time/, 'the reason is logged');
+  await hive['retryCodexHookTrust']('a1');
+  const cfg = fs.readFileSync(path.join(home, 'config.toml'), 'utf8');
+  assert.equal((cfg.match(/^\[hooks\.state\./gm) || []).length, 8);
+  assert.equal(n, 2);
+  assert.equal(logs.at(-1).kind, 'codex-hooks-trusted');
+  await hive['retryCodexHookTrust']('a1');          // nothing pending: no further probe
+  assert.equal(n, 2);
+});
+
+test('retries that all fail leave the config written, say why, and do not block the next agent', async () => {
+  const { hive, dir, logs } = setup(() => () => []);
+  hive.codexTrustBackoffMs = [1, 1];
+  hive.codexHookListerAsync = async () => { throw new Error('boom'); };
+  const home = hive['installCodexHooks'](dir, 'a1', '');
+  await hive['retryCodexHookTrust']('a1');
+  assert.doesNotMatch(fs.readFileSync(path.join(home, 'config.toml'), 'utf8'), /hooks\.state/);
+  assert.equal(logs.at(-1).kind, 'codex-hooks-untrusted');
+  assert.match(logs.at(-1).detail, /gave up.*boom/);
+});
+
+test('the real probe reports why codex failed instead of failing silently', { skip: process.platform === 'win32' }, async () => {
+  const { listCodexHooks, listCodexHooksAsync } = loadTs('src/main/codexHookTrust.ts');
+  const bin = path.join(base, 'broken-codex');
+  fs.writeFileSync(bin, '#!/bin/sh\necho "state db is locked" >&2\nexit 3\n', { mode: 0o755 });
+  const why = /codex app-server exited \(3\): state db is locked/;
+  assert.throws(() => listCodexHooks(bin, base, base, process.execPath, process.env), why);
+  await assert.rejects(listCodexHooksAsync(bin, base, base, process.execPath, process.env), why);
+});

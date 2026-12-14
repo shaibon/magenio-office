@@ -47,7 +47,7 @@ import { mergeTaskLedger } from '../shared/taskLedger';
 import { expandTilde, isInsideGitRepo } from './fs';
 import { resolveGodName } from '../shared/godIdentity';
 import type { VaultMount } from '../shared/vaultMount';
-import { hookTrustToml, projectTrustToml, listCodexHooks, type ListedHook } from './codexHookTrust';
+import { hookTrustToml, projectTrustToml, listCodexHooks, listCodexHooksAsync, type ListedHook } from './codexHookTrust';
 import { ensureMineIgnore } from './memory';
 import { resolveCommand, userShellPath } from './shellEnv';
 import { checkMcpPresence, nodePresenceDeps } from './mcpProvision';
@@ -1276,6 +1276,7 @@ export class HiveManager {
             else if (desc.shim === 'deepcode') this.installDeepcodeSettings(meta, opts.autoMode ?? true, opts.model);
             else if (desc.shim === 'codex') {
               env.CODEX_HOME = this.installCodexHooks(dir, meta.id, this.codexMcpTables(meta, opts), meta.cwd);
+              await this.retryCodexHookTrust(meta.id);
               try {
                 const configText = readFileSync(join(env.CODEX_HOME, 'config.toml'), 'utf8');
                 for (const entry of MCP_CATALOG) if (entry.remote && configText.includes(`[mcp_servers.munder-${entry.id}]`)) this.noteRemoteMounted(entry.id, meta.id);
@@ -3264,9 +3265,13 @@ export class HiveManager {
       // a daemon that never saw our bypass flag. Record trust for OUR hooks in the
       // config itself (see codexHookTrust.ts); say so loudly if that is not possible.
       if (shim) {
-        const trust = this.codexHookTrustFor(home, config, hookCommand);
-        if (trust) this.writeFresh(join(home, 'config.toml'), config + trust);
-        else this.appendLog({ kind: 'codex-hooks-untrusted', agentId, detail: 'could not record hook trust; the agent may report no status and never drain its inbox' });
+        this.codexTrustRetries.delete(agentId);
+        const { toml, error } = this.codexHookTrustFor(home, config, hookCommand);
+        if (toml) this.writeFresh(join(home, 'config.toml'), config + toml);
+        else {
+          this.codexTrustRetries.set(agentId, { home, config, command: hookCommand });
+          this.appendLog({ kind: 'codex-hooks-untrusted', agentId, detail: `could not record hook trust, retrying before the CLI starts: ${error}` });
+        }
       }
 
       // Keep each worker's CODEX_HOME isolated while putting its rollout data
@@ -3289,25 +3294,64 @@ export class HiveManager {
   codexHookLister: (home: string, cwd: string) => ListedHook[] = (home, cwd) =>
     listCodexHooks(resolveCommand('codex'), home, cwd, process.execPath, { ...process.env, PATH: userShellPath() });
 
+  /** Test seams for the retries: the non-blocking probe and the pauses between attempts. */
+  codexHookListerAsync: (home: string, cwd: string) => Promise<ListedHook[]> = (home, cwd) =>
+    listCodexHooksAsync(resolveCommand('codex'), home, cwd, process.execPath, { ...process.env, PATH: userShellPath() });
+  codexTrustBackoffMs = [1_000, 4_000, 10_000];
+  private codexTrustRetries = new Map<string, { home: string; config: string; command: string }>();
+  private codexTrustQueue: Promise<void> = Promise.resolve();
+
   /** `[hooks.state]` tables trusting our hooks, cached per config content so a
-   *  respawn does not start codex again. '' when codex could not say. */
-  private codexHookTrustFor(home: string, config: string, command: string): string {
+   *  respawn does not start codex again. No `toml` when codex could not say. */
+  private codexHookTrustFor(home: string, config: string, command: string): { toml?: string; error?: string } {
     const cacheFile = join(home, '.hook-trust.json');
-    const sig = createHash('sha1').update(config).update('\0').update(command).digest('hex');
     try {
       // Only a regular file is ever read: a link here would feed peer-chosen TOML into config.toml.
       if (!lstatSync(cacheFile).isFile()) throw new Error('not a regular file');
       const c = JSON.parse(readFileSync(cacheFile, 'utf8')) as { sig?: string; toml?: string };
-      if (c.sig === sig && typeof c.toml === 'string' && c.toml) return c.toml;
+      if (c.sig === this.codexTrustSig(config, command) && typeof c.toml === 'string' && c.toml) return { toml: c.toml };
     } catch { /* no usable cache */ }
     try {
-      const toml = hookTrustToml(this.codexHookLister(home, home), command);
-      if (toml) this.writeFresh(cacheFile, JSON.stringify({ sig, toml }));
-      return toml;
+      return this.recordCodexTrust(home, config, command, this.codexHookLister(home, home));
     } catch (e) {
-      console.error('[hive] codex hook trust probe failed:', e instanceof Error ? e.message : e);
-      return '';
+      return { error: e instanceof Error ? e.message : String(e) };
     }
+  }
+
+  private codexTrustSig(config: string, command: string): string {
+    return createHash('sha1').update(config).update('\0').update(command).digest('hex');
+  }
+
+  private recordCodexTrust(home: string, config: string, command: string, hooks: ListedHook[]): { toml?: string; error?: string } {
+    const toml = hookTrustToml(hooks, command);
+    if (!toml) return { error: `codex listed ${hooks.length} hooks, none with our command` };
+    this.writeFresh(join(home, '.hook-trust.json'), JSON.stringify({ sig: this.codexTrustSig(config, command), toml }));
+    return { toml };
+  }
+
+  /** A spawn whose first probe failed: try again, one agent at a time, and only
+   *  then let the CLI start, so it reads a config that already trusts our hooks. */
+  private retryCodexHookTrust(agentId: string): Promise<void> {
+    const job = this.codexTrustRetries.get(agentId);
+    if (!job) return Promise.resolve();
+    this.codexTrustRetries.delete(agentId);
+    const run = async (): Promise<void> => {
+      let error = '';
+      for (const [i, ms] of this.codexTrustBackoffMs.entries()) {
+        await new Promise((r) => setTimeout(r, ms));
+        try {
+          const res = this.recordCodexTrust(job.home, job.config, job.command, await this.codexHookListerAsync(job.home, job.home));
+          if (res.toml) {
+            this.writeFresh(join(job.home, 'config.toml'), job.config + res.toml);
+            this.appendLog({ kind: 'codex-hooks-trusted', agentId, detail: `recorded on retry ${i + 1}` });
+            return;
+          }
+          error = res.error ?? '';
+        } catch (e) { error = e instanceof Error ? e.message : String(e); }
+      }
+      this.appendLog({ kind: 'codex-hooks-untrusted', agentId, detail: `gave up, the agent may report no status and never drain its inbox: ${error}` });
+    };
+    return (this.codexTrustQueue = this.codexTrustQueue.then(run).catch((e) => console.error('[hive] codex hook trust retry failed:', e)));
   }
 
   private exposeCodexDataDirs(home: string, userHome: string, agentId: string): void {

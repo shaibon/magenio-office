@@ -12,7 +12,7 @@
  * it and write it back as trust state. The state lives in the config file, so it
  * holds for the daemon, the TUI and `--no-daemon` alike.
  */
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 
 export interface ListedHook {
   key: string;
@@ -46,7 +46,12 @@ export function hookTrustToml(hooks: ListedHook[], generatedCommand: string): st
 const DRIVER = `
 const { spawn } = require('node:child_process');
 const [bin, cwd] = process.argv.slice(1);
-const p = spawn(bin, ['app-server', '--listen', 'stdio://'], { cwd, stdio: ['pipe', 'pipe', 'ignore'] });
+const p = spawn(bin, ['app-server', '--listen', 'stdio://'], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+let err = '';
+p.stderr.on('data', (d) => { err = (err + d).slice(-300); });
+const fail = (why) => { process.stderr.write(why + (err ? ': ' + err.trim() : ''), () => process.exit(1)); };
+p.stdin.on('error', () => {}); // codex gone before we wrote: 'close' says why
+p.on('error', (e) => fail('codex did not start (' + e.message + ')'));
 const send = (o) => p.stdin.write(JSON.stringify(o) + '\\n');
 let buf = '';
 p.stdout.on('data', (d) => {
@@ -57,20 +62,56 @@ p.stdout.on('data', (d) => {
     if (line.includes('"id":2')) { process.stdout.write(line); p.kill(); process.exit(0); }
   }
 });
-p.on('exit', () => process.exit(1));
+p.on('close', (code) => fail('codex app-server exited (' + code + ')'));
 send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'munder-hook-trust', version: '1' } } });
 send({ method: 'initialized' });
 send({ id: 2, method: 'hooks/list', params: { cwds: [cwd] } });
-setTimeout(() => process.exit(1), 8000);
+setTimeout(() => fail('codex app-server did not answer in time'), Number(process.env.MD_HOOKS_LIST_MS) || 8000);
 `;
+
+function probe(codexBin: string, home: string, cwd: string, env: NodeJS.ProcessEnv, waitMs: number) {
+  return {
+    args: ['-e', DRIVER, codexBin, cwd],
+    opts: {
+      env: { ...env, CODEX_HOME: home, ELECTRON_RUN_AS_NODE: '1', MD_HOOKS_LIST_MS: String(waitMs) },
+      encoding: 'utf8' as const, timeout: waitMs + 4_000
+    }
+  };
+}
+
+/** The reply's hooks; throws with codex's own words when it answered with an error. */
+function hooksOrThrow(out: string): ListedHook[] {
+  const hooks = parseHooksList(out);
+  if (!hooks.length) throw new Error(`no hooks in codex's reply: ${out.slice(0, 300)}`);
+  return hooks;
+}
+
+/** The driver's stderr says why; execFile's own message is the whole driver source. */
+function probeError(e: unknown): Error {
+  const x = e as { stderr?: string; code?: unknown; signal?: unknown; status?: unknown };
+  return new Error(x.stderr?.trim() || `hook probe failed (${String(x.status ?? x.code ?? x.signal)})`);
+}
 
 /** Ask Codex which hooks `home` defines. Throws when codex cannot answer. */
 export function listCodexHooks(codexBin: string, home: string, cwd: string, nodeBin: string, env: NodeJS.ProcessEnv): ListedHook[] {
-  const out = execFileSync(nodeBin, ['-e', DRIVER, codexBin, cwd], {
-    env: { ...env, CODEX_HOME: home, ELECTRON_RUN_AS_NODE: '1' },
-    encoding: 'utf8', timeout: 12_000, stdio: ['ignore', 'pipe', 'ignore']
+  const { args, opts } = probe(codexBin, home, cwd, env, 8_000);
+  let out: string;
+  try { out = execFileSync(nodeBin, args, { ...opts, stdio: ['ignore', 'pipe', 'pipe'] }); }
+  catch (e) { throw probeError(e); }
+  return hooksOrThrow(out);
+}
+
+/** Same, without blocking the main process: for the retries, which can wait longer. */
+export function listCodexHooksAsync(codexBin: string, home: string, cwd: string, nodeBin: string, env: NodeJS.ProcessEnv): Promise<ListedHook[]> {
+  const { args, opts } = probe(codexBin, home, cwd, env, 20_000);
+  return new Promise((resolve, reject) => {
+    execFile(nodeBin, args, opts, (e, stdout, stderr) => {
+      try {
+        if (e) throw probeError(Object.assign(e, { stderr }));
+        resolve(hooksOrThrow(stdout));
+      } catch (err) { reject(err); }
+    });
   });
-  return parseHooksList(out);
 }
 
 /** `[projects."<dir>"] trust_level = "trusted"` for each dir not already declared in
