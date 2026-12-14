@@ -459,7 +459,7 @@
     "unsavedWarning": "你有未保存的设置。仍要关闭并放弃这些更改吗？",
     "quota": {
       "title": "提供商套餐配额",
-      "desc": "指挥中心中的标签显示各提供商套餐配额的已用比例（DeepSeek：剩余余额）。只读，不会消耗配额。",
+      "desc": "指挥中心中的标签显示各提供商套餐配额的已用比例（DeepSeek：剩余余额；Qwen：今日令牌数）。只读，不会消耗配额。",
       "yellow": "已用达到 % 时变黄",
       "red": "已用达到 % 时变红",
       "balanceYellow": "余额低于此值变黄",
@@ -1836,10 +1836,13 @@
     "balanceTotal": "余额 {{amount}}",
     "balanceSplit": "其中赠送 {{bonus}}，充值 {{topped}}",
     "spentToday": "今日已用 {{amount}}",
+    "tokensToday": "今日：{{tokens}} 个令牌，{{requests}} 次请求",
+    "localCount": "根据本机 qwen-code 日志统计，并非套餐额度。",
     "provider": {
       "claude": "Claude",
       "codex": "Codex",
-      "deepseek": "DeepSeek"
+      "deepseek": "DeepSeek",
+      "qwen": "Qwen"
     }
   }
 }
