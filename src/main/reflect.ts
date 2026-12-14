@@ -34,7 +34,7 @@ const BUDGET_BYTES = 131_072;
  *  sections. Exported so the gate's tests can pin the boundary. */
 export const OVER_BUDGET_MIN_GAIN_BYTES = 4096;
 /** Cheap tail-summarizer (DECIDED by god). The verify gate covers quality. */
-const CONDENSE_MODEL = 'claude-haiku-4-5';
+const CONDENSE_MODEL = 'claude-haiku-5-5';
 /** Hard cap so a wedged headless run can't stall the reflect loop. */
 const DEFAULT_TIMEOUT_MS = 180_000;
 
