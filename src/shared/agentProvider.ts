@@ -240,9 +240,8 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     canReceiveInbox: true,
     initialPromptFlag: undefined,
     positionalInitialPrompt: true,
-    // Codex's long-context coding model for the orchestrator role. // TODO-verify
-    // the exact codex CLI model id (couldn't install the codex CLI to confirm).
-    recommendedOrchestratorModel: 'gpt-5-codex',
+    // Top of the Codex CLI's own model list (~/.codex/models_cache.json).
+    recommendedOrchestratorModel: 'gpt-6.3-astra',
     // Codex resumes via a SUBCOMMAND, not a flag: `codex resume [OPTIONS]
     // [SESSION_ID]`. A `--resume <id>` flag does not exist, which is why restarts
     // used to silently start a brand-new session instead of continuing.
@@ -349,8 +348,8 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     canReceiveInbox: true,
     // gemini-cli style interactive-orient flag. // TODO-verify
     initialPromptFlag: '-i',
-    // Qwen's long-context coder model for the orchestrator. // TODO-verify
-    recommendedOrchestratorModel: 'qwen3-coder-plus',
+    // qwen-code's Token Plan model for the orchestrator.
+    recommendedOrchestratorModel: 'qwen3.8-max',
     resumeFlag: undefined
   },
   {
@@ -451,7 +450,7 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // cleanly (the proxy serves one wire-shape; an anthropic/* default would route to
     // the wrong upstream — Dwight verify-crush MF1). Advisory/editable; non-OpenAI-wire
     // Crush-via-proxy is on-device live-verify. // exact long-context id humanQA
-    recommendedOrchestratorModel: 'openai/gpt-4o',
+    recommendedOrchestratorModel: 'openai/gpt-6.1-sol',
     // god-eligible via the proxy bridge (terminal inbox delivery on synthesized idle).
     // Live runtime (proxy parse of Crush traffic + synthesized Stop) is UNVERIFIED
     // pending keys; the renderer idle nudge is the guaranteed drain fallback.
@@ -492,7 +491,7 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // `bridge` is set (NOT the legacy hookBridge) — bridgeOf returns preset.bridge
     // first, so a hookBridge:'pi' would be dead weight + force a second union widening.
     bridge: { kind: 'hooks', shim: 'pi' },
-    recommendedOrchestratorModel: 'anthropic/claude-sonnet-4-5',
+    recommendedOrchestratorModel: 'anthropic/claude-sonnet-5-5',
     // god-eligible. Live runtime (whether the extension auto-continues from agent_end,
     // or we lean on the renderer idle nudge) is UNVERIFIED pending keys. Renderer nudge
     // is the guaranteed drain fallback either way.
@@ -523,10 +522,10 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     autoModeFlag: '-s --allow-all-tools --no-ask-user',
     autoFlag: '-s --allow-all-tools --no-ask-user',
     supportsModel: true,
-    modelFlag: '--model', // e.g. claude-sonnet-4.5 (default), gpt-5.4, or 'auto'
+    modelFlag: '--model', // e.g. claude-sonnet-5.5 (default), gpt-5.4, or 'auto'
     hiveAware: false, // no --append-system-prompt/--settings; protocol rides in via -p
     initialPromptFlag: '-p', // copilot -p "<orchestrator/worker brief>" runs it non-interactively
-    recommendedOrchestratorModel: 'claude-sonnet-4.5', // Copilot's default; user may pick gpt-5.4
+    recommendedOrchestratorModel: 'claude-sonnet-5.5', // Copilot's default; user may pick gpt-5.4
     // Copilot supports session resume by id (`--resume=<id>`); attached only when a
     // prior session id was recorded (no hook bridge captures it yet → best-effort).
     resumeFlag: '--resume',

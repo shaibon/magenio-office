@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "2026-12-14",
+  "revision": "2026-12-14T2",
   "providers": {
     "claude": [
       { "id": "claude-fable-5-2", "label": "Fable 5.2", "minAppVersion": null, "maxAppVersion": null },
@@ -75,8 +75,7 @@
       { "id": "qwen3.7-plus", "label": "Qwen3.7 Plus", "minAppVersion": null, "maxAppVersion": null },
       { "id": "deepseek-v4-pro-0813", "label": "DeepSeek V4 Pro (Token Plan)", "minAppVersion": null, "maxAppVersion": null },
       { "id": "deepseek-v4.1-flash", "label": "DeepSeek V4.1 Flash (Token Plan)", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "glm-5.3", "label": "GLM-5.3 (Token Plan)", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "qwen3-coder-plus", "label": "Qwen3 Coder Plus", "minAppVersion": null, "maxAppVersion": null }
+      { "id": "glm-5.3", "label": "GLM-5.3 (Token Plan)", "minAppVersion": null, "maxAppVersion": null }
     ],
     "deepcode": [
       { "label": "CLI default", "minAppVersion": null, "maxAppVersion": null },
@@ -104,7 +103,6 @@
       { "id": "openai/gpt-6.1-sol", "label": "GPT-6.1 Sol (OpenAI)", "minAppVersion": null, "maxAppVersion": null },
       { "id": "gemini/gemini-4-carbon", "label": "Gemini 4 Carbon", "minAppVersion": null, "maxAppVersion": null },
       { "id": "openrouter/auto", "label": "OpenRouter (auto)", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "openai/gpt-4o", "label": "GPT-4o (OpenAI)", "minAppVersion": null, "maxAppVersion": null },
       { "id": "openai/local", "label": "Local · OpenAI-compatible (set base-URL)", "minAppVersion": null, "maxAppVersion": null }
     ],
     "pi": [
@@ -116,7 +114,6 @@
       { "id": "openai/gpt-6.2-sol", "label": "GPT-6.2 Sol (OpenAI)", "minAppVersion": null, "maxAppVersion": null },
       { "id": "google/gemini-4-carbon", "label": "Gemini 4 Carbon (Google)", "minAppVersion": null, "maxAppVersion": null },
       { "id": "groq/openai/gpt-oss-120b", "label": "GPT-OSS 120B (Groq)", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "anthropic/claude-sonnet-4-5", "label": "Claude Sonnet 4.5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
       { "id": "local/llama3", "label": "Local · OpenAI-compatible (set base-URL)", "minAppVersion": null, "maxAppVersion": null }
     ],
     "copilot": [

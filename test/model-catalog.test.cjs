@@ -65,8 +65,7 @@ const SHIPPED = {
     ["qwen3.7-plus", "Qwen3.7 Plus"],
     ["deepseek-v4-pro-0813", "DeepSeek V4 Pro (Token Plan)"],
     ["deepseek-v4.1-flash", "DeepSeek V4.1 Flash (Token Plan)"],
-    ["glm-5.3", "GLM-5.3 (Token Plan)"],
-    ["qwen3-coder-plus", "Qwen3 Coder Plus"]
+    ["glm-5.3", "GLM-5.3 (Token Plan)"]
   ],
   opencode: [
     [undefined, "CLI default"],
@@ -89,7 +88,6 @@ const SHIPPED = {
     ["openai/gpt-6.1-sol", "GPT-6.1 Sol (OpenAI)"],
     ["gemini/gemini-4-carbon", "Gemini 4 Carbon"],
     ["openrouter/auto", "OpenRouter (auto)"],
-    ["openai/gpt-4o", "GPT-4o (OpenAI)"],
     ["openai/local", "Local · OpenAI-compatible (set base-URL)"]
   ],
   pi: [
@@ -101,7 +99,6 @@ const SHIPPED = {
     ["openai/gpt-6.2-sol", "GPT-6.2 Sol (OpenAI)"],
     ["google/gemini-4-carbon", "Gemini 4 Carbon (Google)"],
     ["groq/openai/gpt-oss-120b", "GPT-OSS 120B (Groq)"],
-    ["anthropic/claude-sonnet-4-5", "Claude Sonnet 4.5 (Anthropic)"],
     ["local/llama3", "Local · OpenAI-compatible (set base-URL)"]
   ],
   copilot: [
