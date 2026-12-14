@@ -5,6 +5,7 @@
   "version": 1,
   "providers": {
     "claude": [
+      { "id": "claude-fable-5-2", "label": "Fable 5.2", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-fable-5-1", "label": "Fable 5.1", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-fable-5", "label": "Fable 5", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-opus-5-5", "label": "Opus 5.5", "minAppVersion": null, "maxAppVersion": null },
@@ -20,23 +21,27 @@
     ],
     "codex": [
       { "label": "CLI default", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "gpt-6.3-astra", "label": "GPT-6.3 Astra", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "gpt-6.2-sol", "label": "GPT-6.2 Sol", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "gpt-6.2-astra", "label": "GPT-6.2 Astra", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "gpt-6.1-terra", "label": "GPT-6.1 Terra", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "gpt-6.1-sol", "label": "GPT-6.1 Sol", "minAppVersion": null, "maxAppVersion": null },
       { "id": "gpt-6-astra", "label": "GPT-6 Astra", "minAppVersion": null, "maxAppVersion": null },
       { "id": "gpt-6-sol", "label": "GPT-6 Sol", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "gpt-5.6-sol", "label": "GPT-5.6 Sol", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "gpt-6-terra", "label": "GPT-6 Terra", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "gpt-5.6-terra", "label": "GPT-5.6 Terra", "minAppVersion": null, "maxAppVersion": null },
       { "id": "gpt-6-luna", "label": "GPT-6 Luna", "minAppVersion": null, "maxAppVersion": null },
       { "id": "gpt-5.6-luna", "label": "GPT-5.6 Luna", "minAppVersion": null, "maxAppVersion": null }
     ],
     "grok": [
       { "label": "CLI default", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "grok-4.7", "label": "Grok 4.7", "minAppVersion": null, "maxAppVersion": null },
       { "id": "grok-4.6", "label": "Grok 4.6", "minAppVersion": null, "maxAppVersion": null },
       { "id": "grok-4.5", "label": "Grok 4.5", "minAppVersion": null, "maxAppVersion": null }
     ],
     "kimi": [
       { "label": "CLI default", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "kimi-code/k3", "label": "Kimi K3", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "kimi-code/kimi-for-coding", "label": "Kimi K2.7 Code", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "kimi-code/k3.1-pro", "label": "Kimi K3.1 Pro", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "kimi-code/k3.1-pro-highspeed", "label": "Kimi K3.1 Pro · HighSpeed", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "kimi-code/kimi-for-coding", "label": "Kimi K2.8 Preview", "minAppVersion": null, "maxAppVersion": null },
       { "id": "kimi-code/kimi-for-coding-highspeed", "label": "Kimi K2.7 · HighSpeed", "minAppVersion": null, "maxAppVersion": null }
     ],
     "gemini": [
@@ -66,46 +71,64 @@
     ],
     "qwen": [
       { "label": "default", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "qwen3-coder-plus", "label": "Qwen3 Coder Plus", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "qwen3-coder", "label": "Qwen3 Coder", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "qwen-max", "label": "Qwen Max", "minAppVersion": null, "maxAppVersion": null }
+      { "id": "qwen4-max", "label": "Qwen4 Max", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "qwen3.8-max", "label": "Qwen3.8 Max", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "qwen3.8-flash", "label": "Qwen3.8 Flash", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "qwen3.7-plus", "label": "Qwen3.7 Plus", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "deepseek-v4-pro-0813", "label": "DeepSeek V4 Pro (Token Plan)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "deepseek-v4.1-flash", "label": "DeepSeek V4.1 Flash (Token Plan)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "glm-5.3", "label": "GLM-5.3 (Token Plan)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "qwen3-coder-plus", "label": "Qwen3 Coder Plus", "minAppVersion": null, "maxAppVersion": null }
     ],
     "opencode": [
       { "label": "CLI default", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "anthropic/claude-sonnet-4-5", "label": "Claude Sonnet 4.5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "anthropic/claude-haiku-4-5", "label": "Claude Haiku 4.5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "openai/gpt-5", "label": "GPT-5 (OpenAI)", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "openai/gpt-5-mini", "label": "GPT-5 mini (OpenAI)", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "openrouter/anthropic/claude-sonnet-4.5", "label": "Claude Sonnet 4.5 (OpenRouter)", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "google/gemini-2.5-pro", "label": "Gemini 2.5 Pro (Google)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "anthropic/claude-sonnet-5-5", "label": "Claude Sonnet 5.5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "anthropic/claude-opus-5-5", "label": "Claude Opus 5.5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "anthropic/claude-haiku-5-5", "label": "Claude Haiku 5.5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "openai/gpt-6.3-astra", "label": "GPT-6.3 Astra (OpenAI)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "openai/gpt-6.2-sol", "label": "GPT-6.2 Sol (OpenAI)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "openai/gpt-6-luna", "label": "GPT-6 Luna (OpenAI)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "openrouter/anthropic/claude-sonnet-5.5", "label": "Claude Sonnet 5.5 (OpenRouter)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "google/gemini-4-carbon", "label": "Gemini 4 Carbon (Google)", "minAppVersion": null, "maxAppVersion": null },
       { "id": "local/llama3", "label": "Local · OpenAI-compatible (set base-URL)", "minAppVersion": null, "maxAppVersion": null }
     ],
     "crush": [
       { "label": "Crush default (config)", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "anthropic/claude-sonnet-4-5", "label": "Claude Sonnet 4.5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "anthropic/claude-opus-4-1", "label": "Claude Opus (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "openai/gpt-4o", "label": "GPT-4o (OpenAI)", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "openai/o3", "label": "o3 (OpenAI)", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "gemini/gemini-2.5-pro", "label": "Gemini 2.5 Pro", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "anthropic/claude-sonnet-5-5", "label": "Claude Sonnet 5.5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "anthropic/claude-opus-5-5", "label": "Claude Opus 5.5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "anthropic/claude-haiku-5-5", "label": "Claude Haiku 5.5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "openai/gpt-6.3-astra", "label": "GPT-6.3 Astra (OpenAI)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "openai/gpt-6.1-sol", "label": "GPT-6.1 Sol (OpenAI)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "gemini/gemini-4-carbon", "label": "Gemini 4 Carbon", "minAppVersion": null, "maxAppVersion": null },
       { "id": "openrouter/auto", "label": "OpenRouter (auto)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "openai/gpt-4o", "label": "GPT-4o (OpenAI)", "minAppVersion": null, "maxAppVersion": null },
       { "id": "openai/local", "label": "Local · OpenAI-compatible (set base-URL)", "minAppVersion": null, "maxAppVersion": null }
     ],
     "pi": [
       { "label": "default", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "anthropic/claude-sonnet-5-5", "label": "Claude Sonnet 5.5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "anthropic/claude-opus-5-5", "label": "Claude Opus 5.5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "anthropic/claude-haiku-5-5", "label": "Claude Haiku 5.5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "openai/gpt-6.3-astra", "label": "GPT-6.3 Astra (OpenAI)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "openai/gpt-6.2-sol", "label": "GPT-6.2 Sol (OpenAI)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "google/gemini-4-carbon", "label": "Gemini 4 Carbon (Google)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "groq/openai/gpt-oss-120b", "label": "GPT-OSS 120B (Groq)", "minAppVersion": null, "maxAppVersion": null },
       { "id": "anthropic/claude-sonnet-4-5", "label": "Claude Sonnet 4.5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "anthropic/claude-opus-4-1", "label": "Claude Opus (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "openai/gpt-5", "label": "GPT-5 (OpenAI)", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "google/gemini-2.5-pro", "label": "Gemini 2.5 Pro (Google)", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "groq/llama-3.3-70b", "label": "Llama 3.3 70B (Groq)", "minAppVersion": null, "maxAppVersion": null },
       { "id": "local/llama3", "label": "Local · OpenAI-compatible (set base-URL)", "minAppVersion": null, "maxAppVersion": null }
     ],
     "copilot": [
       { "label": "Copilot default", "minAppVersion": null, "maxAppVersion": null },
       { "id": "auto", "label": "Auto (Copilot picks)", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "claude-sonnet-4.5", "label": "Claude Sonnet 4.5", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "claude-sonnet-4", "label": "Claude Sonnet 4", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "gpt-5.4", "label": "GPT-5.4", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "gpt-5", "label": "GPT-5", "minAppVersion": null, "maxAppVersion": null }
+      { "id": "claude-sonnet-5.5", "label": "Claude Sonnet 5.5", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "claude-opus-5.5", "label": "Claude Opus 5.5", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "claude-haiku-5.5", "label": "Claude Haiku 5.5", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "gpt-6.2-astra", "label": "GPT-6.2 Astra", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "gpt-6.2-sol", "label": "GPT-6.2 Sol", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "gpt-6.1-sol", "label": "GPT-6.1 Sol", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "gpt-6.1-terra", "label": "GPT-6.1 Terra", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "gpt-6-astra", "label": "GPT-6 Astra", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "gpt-6-luna", "label": "GPT-6 Luna", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "gpt-5.4", "label": "GPT-5.4", "minAppVersion": null, "maxAppVersion": null }
     ],
     "cursor": [
       { "label": "CLI default (auto)", "minAppVersion": null, "maxAppVersion": null },
@@ -127,7 +150,7 @@
     "deepcode": [
       { "label": "CLI default", "minAppVersion": null, "maxAppVersion": null },
       { "id": "deepseek-v4-pro", "label": "DeepSeek V4 Pro", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "deepseek-v4-flash", "label": "DeepSeek V4 Flash", "minAppVersion": null, "maxAppVersion": null }
+      { "id": "deepseek-flash", "label": "DeepSeek V4.1 Flash", "minAppVersion": null, "maxAppVersion": null }
     ]
   }
 }
