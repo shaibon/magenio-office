@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  chipLabel, chipLevel, formatMoney, formatTokens, normalizeProviderQuota, windowLabel, QUOTA_STALE_MS,
+  chipLabel, chipLevel, formatMoney, formatTokens, monthPercent, normalizeProviderQuota, windowLabel, QUOTA_STALE_MS,
   type ProviderQuotaConfig, type QuotaChip, type QuotaLevel
 } from '@shared/providerQuota';
 
@@ -50,23 +50,23 @@ export function QuotaChips(): JSX.Element | null {
       {shown.map((c) => {
         const level = chipLevel(c, cfg);
         const stale = c.ok && Date.now() - c.fetchedAt > QUOTA_STALE_MS;
-        const tip = c.renewing ? t('quota.renewing', { when: new Date(c.fetchedAt).toLocaleString(i18n.language, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }) : stale ? t('quota.updatedAt', { when: new Date(c.fetchedAt).toLocaleString(i18n.language, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }) : c.ok ? t('quota.tip') : t('quota.unavailable', { reason: c.reason ?? '' });
+        const tip = c.renewing ? t('quota.renewing', { when: new Date(c.fetchedAt).toLocaleString(i18n.language, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }) : stale ? t('quota.updatedAt', { when: new Date(c.fetchedAt).toLocaleString(i18n.language, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }) : c.ok ? t(c.month ? 'quota.localCount' : 'quota.tip') : t('quota.unavailable', { reason: c.reason ?? '' });
         return (
           <button
             key={c.provider}
             type="button"
             className="cth-tip cth-tip-wrap"
             data-tip={tip}
-            aria-label={`${chipLabel(c)} — ${tip}`}
+            aria-label={`${chipLabel(c, cfg)} — ${tip}`}
             aria-expanded={open === c.provider}
             onClick={() => setOpen(open === c.provider ? null : c.provider)}
             style={{
-              // A token count has no limit to compare with, so it is never painted green.
-              background: c.ok && c.kind !== 'tokens' ? LEVEL_BG[level] : 'var(--cth-cream-200)', color: 'var(--cth-ink-900)',
+              // A token count with no threshold has nothing to compare with, so it is never painted green.
+              background: c.ok && (c.kind !== 'tokens' || monthPercent(c, cfg) !== null) ? LEVEL_BG[level] : 'var(--cth-cream-200)', color: 'var(--cth-ink-900)',
               boxShadow: 'inset 0 0 0 1px var(--cth-ink-700)', border: 0, padding: '2px 6px',
               fontSize: 11, lineHeight: '16px', whiteSpace: 'nowrap', cursor: 'pointer', fontFamily: 'inherit'
             }}
-          >{chipLabel(c)}</button>
+          >{chipLabel(c, cfg)}</button>
         );
       })}
       {open && (() => {
@@ -88,13 +88,17 @@ export function QuotaChips(): JSX.Element | null {
             {!c.ok && <div>{t('quota.unavailable', { reason: c.reason ?? '' })}</div>}
             {c.ok && c.kind === 'percent' && (c.windows ?? []).map((w) => (
               <div key={w.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-                <span>{w.windowMinutes === 10080 ? t('quota.weekly') : windowLabel(w)}: {Math.round(w.usedPercent)}%</span>
+                <span>{w.id === 'monthly' ? t('quota.monthly') : w.windowMinutes === 10080 ? t('quota.weekly') : windowLabel(w)}: {Math.round(w.usedPercent)}%</span>
                 <span style={{ color: 'var(--cth-ink-500)' }}>{when(w.resetsAt)}</span>
               </div>
             ))}
-            {c.ok && c.today && (
+            {c.ok && c.month && (
               <div>
-                <div>{t('quota.tokensToday', { tokens: formatTokens(c.today.tokens), requests: c.today.requests })}</div>
+                <div>{t('quota.tokensMonth', { tokens: formatTokens(c.month.tokens), requests: c.month.requests })}</div>
+                {monthPercent(c, cfg) !== null && (
+                  <div>{t('quota.monthOfLimit', { percent: Math.round(monthPercent(c, cfg)!), limit: formatTokens(cfg.qwenMonthlyMTokens * 1e6) })}</div>
+                )}
+                {c.month.projected !== null && <div>{t('quota.monthProjected', { tokens: formatTokens(c.month.projected) })}</div>}
                 <div style={{ color: 'var(--cth-ink-500)' }}>{t('quota.localCount')}</div>
               </div>
             )}

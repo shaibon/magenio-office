@@ -82,6 +82,7 @@ function deps(over = {}) {
     codexRollouts: () => [],
     deepseekBalance: async () => ({ balance_infos: [{ currency: 'CNY', total_balance: '20', granted_balance: '0', topped_up_balance: '20' }] }),
     qwenUsage: () => null,
+    qwenPlan: async () => null,
     loadDay: () => day, saveDay: (v) => { day = v; },
     ...over
   };
@@ -150,18 +151,37 @@ test('collect: expired claude token keeps the last good reading as renewing; wit
   assert.equal(lost.reason, 'no-claude-login');
 });
 
-test('qwen usage: sums the local day only, junk lines skipped, unknown format is null', async () => {
-  const rec = (localDate, totalTokens) => JSON.stringify({ schemaVersion: 1, localDate, totalTokens, model: 'qwen3.8-max' });
-  const text = [rec('2026-10-05', 900), rec('2026-10-06', 13000), 'garbage', rec('2026-10-06', 600), rec('2026-10-06', -5), ''].join('\n');
-  assert.deepEqual(Q.parseQwenUsage(text, '2026-10-06'), { tokens: 13600, requests: 2 });
-  assert.deepEqual(Q.parseQwenUsage('', '2026-10-06'), { tokens: 0, requests: 0 });
-  assert.equal(Q.parseQwenUsage('{"other":1}\n', '2026-10-06'), null);
+test('qwen local count: plan models of the calendar month, projected to month end', async () => {
+  const rec = (localDate, totalTokens, model = 'qwen3.8-max', authType = 'openai') =>
+    JSON.stringify({ schemaVersion: 1, localDate, totalTokens, model, authType });
+  const text = [rec('2026-10-31', 900), rec('2026-11-01', 13000), 'garbage', rec('2026-11-06', 600, 'deepseek-v4.1-flash'),
+    rec('2026-11-06', -5), rec('2026-11-06', 7, 'llama3'), rec('2026-11-06', 7, 'qwen3.8-max', 'qwen-oauth'), ''].join('\n');
+  const at = new Date(2026, 10, 16).getTime(); // exactly half of November (no DST change)
+  assert.deepEqual(Q.parseQwenUsage(text, at), { tokens: 13600, requests: 2, projected: 27200 });
+  assert.equal(Q.parseQwenUsage(text, new Date(2026, 10, 1, 12).getTime()).projected, null);
+  assert.deepEqual(Q.parseQwenUsage('', at), { tokens: 0, requests: 0, projected: 0 });
+  assert.equal(Q.parseQwenUsage('{"other":1}\n', at), null);
   assert.deepEqual([940, 13600, 1_250_000].map(Q.formatTokens), ['940', '14k', '1.3M']);
 
   const only = { claude: false, codex: false, deepseek: false };
-  const [chip] = await collectQuota(only, deps({ qwenUsage: (month) => (assert.equal(month, '2026-10'), text) }));
-  assert.equal(Q.chipLabel(chip), 'Qwen 14k tok');
-  assert.equal(Q.chipLevel(chip, Q.normalizeProviderQuota({})), 'green');
+  const [chip] = await collectQuota(only, deps({ now: () => at, qwenUsage: (month) => (assert.equal(month, '2026-11'), text) }));
+  const unset = Q.normalizeProviderQuota({});
+  assert.deepEqual([Q.chipLabel(chip, unset), Q.chipLevel(chip, unset)], ['Qwen 14k tok', 'green']);
+  const capped = Q.normalizeProviderQuota({ qwenMonthlyMTokens: 0.017 });
+  assert.deepEqual([Q.chipLabel(chip, capped), Q.chipLevel(chip, capped)], ['Qwen ~80%', 'yellow']);
   const [none] = await collectQuota(only, deps());
   assert.deepEqual([none.ok, none.reason, Q.chipLabel(none)], [false, 'no-qwen-data', 'Qwen n/d']);
+});
+
+test('qwen plan: the official CLI percentage wins over the local count; no window falls back', async () => {
+  const only = { claude: false, codex: false, deepseek: false };
+  const plan = { individual: { status: 'valid', tiers: [{ tier: 'standard', windowType: 'monthly', usedPct: 92.5, resetAt: '2026-10-20T00:00:00.000Z' }] } };
+  const [chip] = await collectQuota(only, deps({ qwenPlan: async () => plan }));
+  assert.deepEqual([chip.kind, Q.chipLabel(chip), Q.chipLevel(chip, Q.normalizeProviderQuota({}))], ['percent', 'Qwen 93%', 'red']);
+  assert.equal(chip.windows[0].resetsAt, Date.parse('2026-10-20T00:00:00Z'));
+  for (const bad of [null, { individual: { status: 'not_subscribed', tiers: [] } }, { individual: { tiers: [{ usedPct: null }] } }]) {
+    assert.equal(Q.parseQwenTokenPlan(bad), null);
+  }
+  const [local] = await collectQuota(only, deps({ qwenPlan: async () => { throw new Error('boom'); }, qwenUsage: () => '' }));
+  assert.deepEqual([local.kind, local.ok], ['tokens', true]);
 });

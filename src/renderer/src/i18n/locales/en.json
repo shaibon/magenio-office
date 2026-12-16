@@ -464,7 +464,8 @@
       "red": "Red at % used",
       "balanceYellow": "Yellow below balance",
       "balanceRed": "Red below balance",
-      "refresh": "Refresh every (minutes)"
+      "refresh": "Refresh every (minutes)",
+      "qwenMonthly": "Qwen monthly threshold (million tokens)"
     }
   },
   "commandCenter": {
@@ -1836,8 +1837,11 @@
     "balanceTotal": "Balance {{amount}}",
     "balanceSplit": "of which bonus {{bonus}}, topped up {{topped}}",
     "spentToday": "Spent today {{amount}}",
-    "tokensToday": "Today: {{tokens}} tokens, {{requests}} requests",
-    "localCount": "Counted on this computer from qwen-code logs. Not the plan quota.",
+    "tokensMonth": "This month: {{tokens}} tokens, {{requests}} requests",
+    "monthOfLimit": "{{percent}}% of the {{limit}} token threshold",
+    "monthProjected": "Month-end at this pace: {{tokens}} tokens",
+    "localCount": "Local count of this computer only (Token Plan models), not the plan's Credits. For the official percentage install the qwencloud CLI and run: qwencloud auth login",
+    "monthly": "Monthly",
     "provider": {
       "claude": "Claude",
       "codex": "Codex",

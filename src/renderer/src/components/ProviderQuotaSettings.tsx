@@ -37,6 +37,13 @@ export function ProviderQuotaSettings({ value, onChange }: {
       <div style={rowStyle}><span style={labelStyle}>{t('settings.quota.red')}</span>{numInput('red', 1)}</div>
       <div style={rowStyle}><span style={labelStyle}>{t('settings.quota.balanceYellow')}</span>{numInput('balanceYellow', 0)}</div>
       <div style={rowStyle}><span style={labelStyle}>{t('settings.quota.balanceRed')}</span>{numInput('balanceRed', 0)}</div>
+      <div style={rowStyle}>
+        <span style={labelStyle}>{t('settings.quota.qwenMonthly')}</span>
+        <input
+          type="number" min={0} step={1} value={v.qwenMonthlyMTokens || ''} style={inputStyle}
+          onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n)) set({ qwenMonthlyMTokens: n }); }}
+        />
+      </div>
       <div style={rowStyle}><span style={labelStyle}>{t('settings.quota.refresh')}</span>{numInput('refreshMinutes', 1)}</div>
     </div>
   );

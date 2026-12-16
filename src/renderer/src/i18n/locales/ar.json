@@ -464,7 +464,8 @@
       "red": "أحمر عند % المستخدم",
       "balanceYellow": "أصفر عند رصيد أقل من",
       "balanceRed": "أحمر عند رصيد أقل من",
-      "refresh": "التحديث كل (دقائق)"
+      "refresh": "التحديث كل (دقائق)",
+      "qwenMonthly": "حد Qwen الشهري (بملايين الرموز)"
     }
   },
   "commandCenter": {
@@ -1836,8 +1837,11 @@
     "balanceTotal": "الرصيد {{amount}}",
     "balanceSplit": "منه مكافأة {{bonus}}، وشحن {{topped}}",
     "spentToday": "المصروف اليوم {{amount}}",
-    "tokensToday": "اليوم: {{tokens}} رمزًا، {{requests}} طلبات",
-    "localCount": "محسوب على هذا الجهاز من سجلات qwen-code، وليس حصة الاشتراك.",
+    "tokensMonth": "هذا الشهر: {{tokens}} رمزًا، {{requests}} طلبات",
+    "monthOfLimit": "{{percent}}% من حد {{limit}} رمز",
+    "monthProjected": "نهاية الشهر بهذا المعدل: {{tokens}} رمزًا",
+    "localCount": "إحصاء محلي لهذا الجهاز فقط (نماذج Token Plan)، وليس أرصدة الخطة. للنسبة الرسمية ثبّت qwencloud CLI ونفّذ: qwencloud auth login",
+    "monthly": "شهري",
     "provider": {
       "claude": "Claude",
       "codex": "Codex",

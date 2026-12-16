@@ -2,7 +2,8 @@
  * Provider plan-quota readings (main process only).
  *
  * READ-ONLY, quota-free: Claude's usage endpoint, Codex's local rollout logs and
- * DeepSeek's balance endpoint and qwen-code's local usage log all report state; none of them runs a model.
+ * DeepSeek's balance endpoint, the `qwencloud` CLI and qwen-code's local usage log all report state;
+ * none of them runs a model.
  * Credentials (Claude OAuth token, DeepSeek key) are read here, used for the one
  * request and dropped — they are never returned, logged or sent to the renderer.
  * The renderer only gets `QuotaChip`s (percentages, reset times, balances).
@@ -12,7 +13,7 @@ import { existsSync, readFileSync, readdirSync, statSync, openSync, readSync, cl
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
-  normalizeProviderQuota, parseClaudeUsage, parseCodexRateLimits, parseCodexRollout, parseDeepcodeSettings, parseDeepseekBalance, parseQwenUsage, spentToday,
+  normalizeProviderQuota, parseClaudeUsage, parseCodexRateLimits, parseCodexRollout, parseDeepcodeSettings, parseDeepseekBalance, parseQwenTokenPlan, parseQwenUsage, spentToday,
   type ProviderQuotaConfig, type QuotaChip, type QuotaProvider
 } from '../shared/providerQuota';
 
@@ -26,6 +27,8 @@ export interface QuotaDeps {
   deepseekBalance: () => Promise<unknown>;
   /** This month's qwen-code usage log ('' when none yet), null when qwen-code has no data dir. */
   qwenUsage: (month: string) => string | null;
+  /** `qwencloud subscription tokenplan status` JSON, null when the CLI is missing or not logged in. */
+  qwenPlan: () => Promise<unknown>;
   /** Persisted per-day DeepSeek baseline. */
   loadDay: () => { day: string; first: Record<string, number> } | null;
   saveDay: (v: { day: string; first: Record<string, number> }) => void;
@@ -91,11 +94,14 @@ export async function collectQuota(cfgIn: Partial<ProviderQuotaConfig> | undefin
   }
 
   if (cfg.qwen) {
-    const day = localDay(now);
-    try {
-      const text = deps.qwenUsage(day.slice(0, 7));
-      const today = text === null ? null : parseQwenUsage(text, day);
-      chips.push(today ? { provider: 'qwen', kind: 'tokens', ok: true, today, fetchedAt: now }
+    // The official residual when the CLI gives one, else this machine's own count.
+    let windows: ReturnType<typeof parseQwenTokenPlan> = null;
+    try { windows = parseQwenTokenPlan(await deps.qwenPlan(), now); } catch { /* local count below */ }
+    if (windows) chips.push({ provider: 'qwen', kind: 'percent', ok: true, windows, fetchedAt: now });
+    else try {
+      const text = deps.qwenUsage(localDay(now).slice(0, 7));
+      const month = text === null ? null : parseQwenUsage(text, now);
+      chips.push(month ? { provider: 'qwen', kind: 'tokens', ok: true, month, fetchedAt: now }
         : na('qwen', 'tokens', text === null ? 'no-qwen-data' : 'unexpected-response', now));
     } catch { chips.push(na('qwen', 'tokens', 'unreadable', now)); }
   }
@@ -114,6 +120,15 @@ async function getJson(url: string, headers: Record<string, string>): Promise<un
 
 const run = (cmd: string, args: string[]): Promise<string | null> =>
   new Promise((resolve) => execFile(cmd, args, { timeout: 5000 }, (err, out) => resolve(err ? null : out)));
+
+/** The CLI keeps its own OAuth login (`qwencloud auth login`); no key passes through here.
+ *  `env.PATH` must be the login shell's: the CLI is a node script installed by npm. */
+function qwenPlan(bin: string, env: NodeJS.ProcessEnv): Promise<unknown> {
+  return new Promise((resolve) => execFile(bin, ['subscription', 'tokenplan', 'status', '--format', 'json'], { env, timeout: 15_000 }, (err, out) => {
+    if (err) return resolve(null);
+    try { resolve(JSON.parse(out)); } catch { resolve(null); }
+  }));
+}
 
 /** The Claude Code OAuth access token: env override, then the macOS keychain item
  *  Claude Code itself writes, then its credentials file. Not refreshed here (a
@@ -215,7 +230,7 @@ function qwenUsage(dir: string, month: string): string | null {
 
 export function realDeps(
   userDataDir: string, loginShellEnv: (name: string) => string | null,
-  codex: { bin: string; env: NodeJS.ProcessEnv }, storedDeepseekKey: () => string | null
+  codex: { bin: string; env: NodeJS.ProcessEnv }, storedDeepseekKey: () => string | null, qwencloudBin: string
 ): QuotaDeps {
   const dayFile = join(userDataDir, 'provider-quota-day.json');
   return {
@@ -234,6 +249,7 @@ export function realDeps(
     },
     qwenUsage: (month) => qwenUsage(
       process.env.QWEN_RUNTIME_DIR || loginShellEnv('QWEN_RUNTIME_DIR') || process.env.QWEN_HOME || loginShellEnv('QWEN_HOME') || join(homedir(), '.qwen'), month),
+    qwenPlan: () => qwenPlan(qwencloudBin, codex.env),
     loadDay: () => { try { return JSON.parse(readFileSync(dayFile, 'utf8')); } catch { return null; } },
     saveDay: (v) => { try { writeFileSync(dayFile, JSON.stringify(v)); } catch { /* best effort */ } }
   };

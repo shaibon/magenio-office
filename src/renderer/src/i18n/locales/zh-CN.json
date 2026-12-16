@@ -464,7 +464,8 @@
       "red": "已用达到 % 时变红",
       "balanceYellow": "余额低于此值变黄",
       "balanceRed": "余额低于此值变红",
-      "refresh": "刷新间隔（分钟）"
+      "refresh": "刷新间隔（分钟）",
+      "qwenMonthly": "Qwen 每月阈值（百万令牌）"
     }
   },
   "commandCenter": {
@@ -1836,8 +1837,11 @@
     "balanceTotal": "余额 {{amount}}",
     "balanceSplit": "其中赠送 {{bonus}}，充值 {{topped}}",
     "spentToday": "今日已用 {{amount}}",
-    "tokensToday": "今日：{{tokens}} 个令牌，{{requests}} 次请求",
-    "localCount": "根据本机 qwen-code 日志统计，并非套餐额度。",
+    "tokensMonth": "本月：{{tokens}} 个令牌，{{requests}} 次请求",
+    "monthOfLimit": "已用 {{percent}}%（阈值 {{limit}} 令牌）",
+    "monthProjected": "按当前速度月底约 {{tokens}} 个令牌",
+    "localCount": "仅为本机统计（Token Plan 模型），并非套餐的 Credits。如需官方百分比，请安装 qwencloud CLI 并运行：qwencloud auth login",
+    "monthly": "每月",
     "provider": {
       "claude": "Claude",
       "codex": "Codex",

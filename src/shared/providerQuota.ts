@@ -8,7 +8,8 @@
  * Three chip kinds so any provider fits the same pill:
  *   - 'percent': subscription windows (Claude 5h/weekly, Codex primary/secondary)
  *   - 'balance': prepaid credit in a currency (DeepSeek)
- *   - 'tokens': tokens used today, counted locally (Qwen: no key-based quota API)
+ *   - 'tokens': tokens used this month, counted locally (Qwen fallback: no key-based
+ *     quota API; with the official `qwencloud` CLI logged in, Qwen is a 'percent' chip)
  */
 
 export type QuotaProvider = 'claude' | 'codex' | 'deepseek' | 'qwen';
@@ -18,7 +19,7 @@ export type QuotaLevel = 'green' | 'yellow' | 'red';
 export interface QuotaWindow {
   /** Window length when the source says it (Codex), else implied by `id`. */
   windowMinutes: number | null;
-  id: 'five_hour' | 'seven_day' | 'primary' | 'secondary';
+  id: 'five_hour' | 'seven_day' | 'monthly' | 'primary' | 'secondary';
   usedPercent: number;
   /** Epoch ms, or null when unknown / already elapsed. */
   resetsAt: number | null;
@@ -41,8 +42,8 @@ export interface QuotaChip {
   balances?: QuotaBalance[];
   /** DeepSeek: balance drop since the first reading of the local day, per currency. */
   spentToday?: Record<string, number>;
-  /** Qwen: what qwen-code recorded for the local day. */
-  today?: QwenDay;
+  /** Qwen fallback: what qwen-code recorded on this machine for the calendar month. */
+  month?: QwenMonth;
   /** Claude: the keychain token has expired and Claude Code will renew it; the values are the last good reading. */
   renewing?: boolean;
   /** Epoch ms of the reading. */
@@ -61,11 +62,13 @@ export interface ProviderQuotaConfig {
   balanceYellow: number;
   balanceRed: number;
   refreshMinutes: number;
+  /** Qwen local-count threshold, in millions of tokens (0 = unset: total only). */
+  qwenMonthlyMTokens: number;
 }
 
 export const DEFAULT_PROVIDER_QUOTA: ProviderQuotaConfig = {
   claude: true, codex: true, deepseek: true, qwen: true,
-  yellow: 70, red: 90, balanceYellow: 10, balanceRed: 2, refreshMinutes: 5
+  yellow: 70, red: 90, balanceYellow: 10, balanceRed: 2, refreshMinutes: 5, qwenMonthlyMTokens: 0
 };
 
 const num = (v: unknown, lo: number, hi: number, dflt: number): number =>
@@ -85,7 +88,8 @@ export function normalizeProviderQuota(raw: Partial<ProviderQuotaConfig> | undef
   return {
     claude: r.claude !== false, codex: r.codex !== false, deepseek: r.deepseek !== false, qwen: r.qwen !== false,
     yellow, red, balanceYellow, balanceRed,
-    refreshMinutes: Math.round(num(r.refreshMinutes, 1, 1440, d.refreshMinutes))
+    refreshMinutes: Math.round(num(r.refreshMinutes, 1, 1440, d.refreshMinutes)),
+    qwenMonthlyMTokens: num(r.qwenMonthlyMTokens, 0, 1e9, d.qwenMonthlyMTokens)
   };
 }
 
@@ -99,7 +103,8 @@ export function balanceLevel(total: number, cfg: Pick<ProviderQuotaConfig, 'bala
 
 /** Worst level of a chip (green when n/d). */
 export function chipLevel(chip: QuotaChip, cfg: ProviderQuotaConfig): QuotaLevel {
-  if (!chip.ok || chip.kind === 'tokens') return 'green';
+  if (!chip.ok) return 'green';
+  if (chip.kind === 'tokens') return percentLevel(monthPercent(chip, cfg) ?? 0, cfg);
   if (chip.kind === 'balance') {
     const first = chip.balances?.[0];
     return first ? balanceLevel(first.total, cfg) : 'green';
@@ -124,11 +129,22 @@ export function formatTokens(n: number): string {
   return n < 999_500 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`;
 }
 
+/** Local month count against the configured threshold; null when there is none. */
+export function monthPercent(chip: QuotaChip, cfg?: Pick<ProviderQuotaConfig, 'qwenMonthlyMTokens'>): number | null {
+  const limit = (cfg?.qwenMonthlyMTokens ?? 0) * 1e6;
+  return chip.month && limit > 0 ? (chip.month.tokens / limit) * 100 : null;
+}
+
 /** The pill text: "Claude 62%", "DeepSeek ¥42.10", "Codex n/d". */
-export function chipLabel(chip: QuotaChip): string {
+export function chipLabel(chip: QuotaChip, cfg?: ProviderQuotaConfig): string {
   const name = NAMES[chip.provider];
   if (!chip.ok) return `${name} n/d`;
-  if (chip.kind === 'tokens') return chip.today ? `${name} ${formatTokens(chip.today.tokens)} tok` : `${name} n/d`;
+  if (chip.kind === 'tokens') {
+    if (!chip.month) return `${name} n/d`;
+    // "~": a local estimate, never to be mistaken for the provider's own figure.
+    const used = monthPercent(chip, cfg);
+    return used === null ? `${name} ${formatTokens(chip.month.tokens)} tok` : `${name} ~${Math.round(used)}%`;
+  }
   if (chip.kind === 'balance') {
     const b = chip.balances?.[0];
     return b ? `${name} ${formatMoney(b.total, b.currency)}` : `${name} n/d`;
@@ -222,25 +238,64 @@ export function parseCodexRateLimits(result: unknown, now = Date.now()): QuotaWi
   return out.length ? out : null;
 }
 
-export interface QwenDay { tokens: number; requests: number }
+export interface QwenMonth {
+  tokens: number;
+  requests: number;
+  /** Month-end total at the pace so far; null in the month's first day. */
+  projected: number | null;
+}
+
+/** Model ids of the Token Plan Individual (docs.qwencloud.com/token-plan/personal/token-plan-personal-overview).
+ *  ponytail: a copy of the published list; a new plan model is not counted until added here. */
+const QWEN_PLAN_MODELS = new Set([
+  'auto', 'decision-model', 'qwen4-max', 'qwen4-max-preview', 'qwen3.8-max', 'qwen3.8-flash', 'qwen3.7-max',
+  'qwen3.7-plus', 'qwen3.6-flash', 'glm-5.4', 'glm-5.3', 'glm-5.2', 'deepseek-v4-pro', 'deepseek-v4-pro-0813',
+  'deepseek-v4-flash-0731', 'deepseek-v4.1-flash', 'deepseek-v4.1-flash-1017', 'deepseek-v4.1-flash-1214'
+]);
 
 /** qwen-code's `usage/token-usage-YYYY-MM.jsonl`, one line per model request:
- *  `{ localDate: 'YYYY-MM-DD', totalTokens, … }`. Sums the given local day (0 when idle).
- *  Null when the text has lines but none looks like a record (the format changed). */
-export function parseQwenUsage(text: string, day: string): QwenDay | null {
-  const out: QwenDay = { tokens: 0, requests: 0 };
-  let lines = 0, records = 0;
+ *  `{ localDate: 'YYYY-MM-DD', model, authType, totalTokens, … }`. Sums the plan models called
+ *  over the OpenAI-compatible endpoint in the local month of `now` (0 when idle). `totalTokens`
+ *  includes cached input. Null when the text has lines but none looks like a record. */
+export function parseQwenUsage(text: string, now = Date.now()): QwenMonth | null {
+  const d = new Date(now);
+  const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  let tokens = 0, requests = 0, lines = 0, records = 0;
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     lines++;
-    let r: { localDate?: unknown; totalTokens?: unknown } | null;
+    let r: { localDate?: unknown; totalTokens?: unknown; model?: unknown; authType?: unknown } | null;
     try { r = JSON.parse(line); } catch { continue; }
     const t = r?.totalTokens;
     if (typeof r?.localDate !== 'string' || typeof t !== 'number' || !Number.isFinite(t) || t < 0) continue;
     records++;
-    if (r.localDate === day) { out.tokens += t; out.requests++; }
+    if (!r.localDate.startsWith(month) || r.authType !== 'openai' || !QWEN_PLAN_MODELS.has(r.model as string)) continue;
+    tokens += t;
+    requests++;
   }
-  return lines && !records ? null : out;
+  if (lines && !records) return null;
+  const start = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+  const elapsedMs = now - start;
+  const projected = elapsedMs < 86_400_000 ? null
+    : Math.round(tokens * (new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime() - start) / elapsedMs);
+  return { tokens, requests, projected };
+}
+
+/** `qwencloud subscription tokenplan status --format json` (the official CLI, its own login):
+ *  `{ individual: { tiers: [{ windowType, usedPct 0..100, resetAt ISO|null }] } }`.
+ *  Null when there is no confirmed Credits window (no plan, or the CLI could not read it). */
+export function parseQwenTokenPlan(json: unknown, now = Date.now()): QuotaWindow[] | null {
+  const o = json as { individual?: { tiers?: unknown }; tiers?: unknown } | null;
+  const tiers = o?.individual?.tiers ?? o?.tiers;
+  if (!Array.isArray(tiers)) return null;
+  const out: QuotaWindow[] = [];
+  for (const t of tiers as ({ windowType?: unknown; usedPct?: unknown; resetAt?: unknown } | null)[]) {
+    const used = pct(t?.usedPct);
+    if (used === null) continue;
+    const id = t?.windowType === 'weekly' ? 'seven_day' : t?.windowType === 'five_hour' ? 'five_hour' : 'monthly';
+    out.push(elapsed({ id, windowMinutes: null, usedPercent: used, resetsAt: isoMs(t?.resetAt) }, now));
+  }
+  return out.length ? out : null;
 }
 
 /** `deepcode` CLI settings text (~/.deepcode/settings.json) → key + https base URL, or null
