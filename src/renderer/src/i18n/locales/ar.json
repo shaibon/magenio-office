@@ -1840,7 +1840,8 @@
     "tokensMonth": "هذا الشهر: {{tokens}} رمزًا، {{requests}} طلبات",
     "monthOfLimit": "{{percent}}% من حد {{limit}} رمز",
     "monthProjected": "نهاية الشهر بهذا المعدل: {{tokens}} رمزًا",
-    "localCount": "إحصاء محلي لهذا الجهاز فقط (نماذج Token Plan)، وليس أرصدة الخطة. للنسبة الرسمية ثبّت qwencloud CLI ونفّذ: qwencloud auth login",
+    "localCount": "إحصاء محلي لهذا الجهاز فقط (نماذج Token Plan)، وليس أرصدة الخطة. النسبة الرسمية تأتي من qwencloud CLI الذي يُثبَّت عند بدء وكيل Qwen.",
+    "qwenLogin": "لم يتم تسجيل الدخول إلى qwencloud. نفّذ في الطرفية: qwencloud auth login",
     "monthly": "شهري",
     "provider": {
       "claude": "Claude",

@@ -1840,7 +1840,8 @@
     "tokensMonth": "This month: {{tokens}} tokens, {{requests}} requests",
     "monthOfLimit": "{{percent}}% of the {{limit}} token threshold",
     "monthProjected": "Month-end at this pace: {{tokens}} tokens",
-    "localCount": "Local count of this computer only (Token Plan models), not the plan's Credits. For the official percentage install the qwencloud CLI and run: qwencloud auth login",
+    "localCount": "Local count of this computer only (Token Plan models), not the plan's Credits. The official percentage comes from the qwencloud CLI, installed when a Qwen agent starts.",
+    "qwenLogin": "qwencloud is not signed in. Run in a terminal: qwencloud auth login",
     "monthly": "Monthly",
     "provider": {
       "claude": "Claude",

@@ -50,7 +50,7 @@ export function QuotaChips(): JSX.Element | null {
       {shown.map((c) => {
         const level = chipLevel(c, cfg);
         const stale = c.ok && Date.now() - c.fetchedAt > QUOTA_STALE_MS;
-        const tip = c.renewing ? t('quota.renewing', { when: new Date(c.fetchedAt).toLocaleString(i18n.language, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }) : stale ? t('quota.updatedAt', { when: new Date(c.fetchedAt).toLocaleString(i18n.language, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }) : c.ok ? t(c.month ? 'quota.localCount' : 'quota.tip') : t('quota.unavailable', { reason: c.reason ?? '' });
+        const tip = c.renewing ? t('quota.renewing', { when: new Date(c.fetchedAt).toLocaleString(i18n.language, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }) : stale ? t('quota.updatedAt', { when: new Date(c.fetchedAt).toLocaleString(i18n.language, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }) : c.needsLogin ? t('quota.qwenLogin') : c.ok ? t(c.month ? 'quota.localCount' : 'quota.tip') : t('quota.unavailable', { reason: c.reason ?? '' });
         return (
           <button
             key={c.provider}
@@ -85,6 +85,7 @@ export function QuotaChips(): JSX.Element | null {
             {c.ok && !c.renewing && Date.now() - c.fetchedAt > QUOTA_STALE_MS && (
               <div style={{ color: 'var(--cth-ink-500)' }}>{t('quota.updatedAt', { when: new Date(c.fetchedAt).toLocaleString(i18n.language, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) })}</div>
             )}
+            {c.needsLogin && <div>{t('quota.qwenLogin')}</div>}
             {!c.ok && <div>{t('quota.unavailable', { reason: c.reason ?? '' })}</div>}
             {c.ok && c.kind === 'percent' && (c.windows ?? []).map((w) => (
               <div key={w.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>

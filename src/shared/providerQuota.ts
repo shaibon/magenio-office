@@ -44,6 +44,8 @@ export interface QuotaChip {
   spentToday?: Record<string, number>;
   /** Qwen fallback: what qwen-code recorded on this machine for the calendar month. */
   month?: QwenMonth;
+  /** Qwen: the `qwencloud` CLI is installed but not signed in. */
+  needsLogin?: boolean;
   /** Claude: the keychain token has expired and Claude Code will renew it; the values are the last good reading. */
   renewing?: boolean;
   /** Epoch ms of the reading. */

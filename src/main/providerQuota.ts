@@ -27,7 +27,8 @@ export interface QuotaDeps {
   deepseekBalance: () => Promise<unknown>;
   /** This month's qwen-code usage log ('' when none yet), null when qwen-code has no data dir. */
   qwenUsage: (month: string) => string | null;
-  /** `qwencloud subscription tokenplan status` JSON, null when the CLI is missing or not logged in. */
+  /** `qwencloud subscription tokenplan status` JSON; 'login' when the CLI is not signed in,
+   *  null when it is missing or the call failed. */
   qwenPlan: () => Promise<unknown>;
   /** Persisted per-day DeepSeek baseline. */
   loadDay: () => { day: string; first: Record<string, number> } | null;
@@ -95,15 +96,20 @@ export async function collectQuota(cfgIn: Partial<ProviderQuotaConfig> | undefin
 
   if (cfg.qwen) {
     // The official residual when the CLI gives one, else this machine's own count.
-    let windows: ReturnType<typeof parseQwenTokenPlan> = null;
-    try { windows = parseQwenTokenPlan(await deps.qwenPlan(), now); } catch { /* local count below */ }
+    let plan: unknown = null;
+    try { plan = await deps.qwenPlan(); } catch { /* local count below */ }
+    const needsLogin = plan === 'login' || undefined;
+    const windows = parseQwenTokenPlan(plan, now);
+    // A failed call (offline, service down) keeps the last official reading, dated by its fetchedAt.
+    const last = plan === null ? prev.find((c) => c.provider === 'qwen' && c.kind === 'percent' && c.ok) : undefined;
     if (windows) chips.push({ provider: 'qwen', kind: 'percent', ok: true, windows, fetchedAt: now });
+    else if (last) chips.push(last);
     else try {
       const text = deps.qwenUsage(localDay(now).slice(0, 7));
       const month = text === null ? null : parseQwenUsage(text, now);
-      chips.push(month ? { provider: 'qwen', kind: 'tokens', ok: true, month, fetchedAt: now }
-        : na('qwen', 'tokens', text === null ? 'no-qwen-data' : 'unexpected-response', now));
-    } catch { chips.push(na('qwen', 'tokens', 'unreadable', now)); }
+      chips.push({ ...(month ? { provider: 'qwen', kind: 'tokens', ok: true, month, fetchedAt: now }
+        : na('qwen', 'tokens', text === null ? 'no-qwen-data' : 'unexpected-response', now)), needsLogin });
+    } catch { chips.push({ ...na('qwen', 'tokens', 'unreadable', now), needsLogin }); }
   }
   return chips;
 }
@@ -124,8 +130,9 @@ const run = (cmd: string, args: string[]): Promise<string | null> =>
 /** The CLI keeps its own OAuth login (`qwencloud auth login`); no key passes through here.
  *  `env.PATH` must be the login shell's: the CLI is a node script installed by npm. */
 function qwenPlan(bin: string, env: NodeJS.ProcessEnv): Promise<unknown> {
-  return new Promise((resolve) => execFile(bin, ['subscription', 'tokenplan', 'status', '--format', 'json'], { env, timeout: 15_000 }, (err, out) => {
-    if (err) return resolve(null);
+  return new Promise((resolve) => execFile(bin, ['subscription', 'tokenplan', 'status', '--format', 'json'], { env, timeout: 30_000 }, (err, out, errOut) => {
+    // Signed out: exit 2 with `{ error: { code: 'AUTH_REQUIRED' } }`.
+    if (err) return resolve(`${out}${errOut}`.includes('AUTH_REQUIRED') ? 'login' : null);
     try { resolve(JSON.parse(out)); } catch { resolve(null); }
   }));
 }

@@ -116,7 +116,7 @@ import {
   installInfoForProvider,
   type AgentProvider
 } from '../shared/agentProvider';
-import { buildMissingCliScript, chooseInstallRung } from './cliInstall';
+import { buildCompanionCliScript, buildMissingCliScript, chooseInstallRung } from './cliInstall';
 import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeInstall';
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
 import { listLocalSkills, loadCatalog, installSkill, uninstallSkill, type LocalSkill } from './skills';
@@ -300,6 +300,8 @@ const ptyToAgent = new Map<string, string>();
  *  does not know that session, relaunch once without it (t-195). */
 const pendingResumeRetry = new Map<string, { opts: AgentSpawnOptions; owner: Electron.WebContents | null; at: number }>();
 const pendingInstallRelaunch = new Map<string, { opts: AgentSpawnOptions; owner: Electron.WebContents | null; bin: string; rung: string }>();
+/** Companion CLIs whose auto-install already ran in this app run. */
+const companionTried = new Set<string>();
 const hive = new HiveManager(
   () => readConfig().harnessHome,
   (channel, payload) => {
@@ -3466,21 +3468,28 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // isn't archived and no worktree is torn down) before the relaunch takes over.
   {
     const bin = opts.command.trim().split(/\s+/)[0] || opts.command;
-    if (bin && !opts.noAutoInstall && !ptyManager.isCommandAvailable(bin)) {
+    const engineMissing = !!bin && !opts.noAutoInstall && !ptyManager.isCommandAvailable(bin);
+    // A companion CLI (qwencloud) is installed the same way once the engine is there:
+    // only with a usable npm, and once per app run so a failing install is not repeated.
+    let companion = bin && !opts.noAutoInstall && !engineMissing ? providerPreset(provider).companionCli : undefined;
+    if (companion && (companionTried.has(companion.bin) || ptyManager.isCommandAvailable(companion.bin)
+      || !ptyManager.isCommandAvailable('npm') || !nodeIsUsable(detectNodeVersion(ptyManager.commandPath('node'))))) companion = undefined;
+    if (companion) companionTried.add(companion.bin);
+    if (engineMissing || companion) {
       // The installer commands are `npm install -g …`. Probe for npm the same way
       // we probe for the engine CLI, so a no-Node machine gets the node-free rung
       // (or an honest manual hint) instead of watching `npm: not found` scroll by.
       // An npm whose Node is BELOW the floor counts as unavailable: founder rule
       // (2026-08-07) is "their Node newer than ours → leave it alone; absent or
       // older → install the latest stable for them".
-      const npmAvailable =
+      const npmAvailable = !!companion ||
         ptyManager.isCommandAvailable('npm') &&
         nodeIsUsable(detectNodeVersion(ptyManager.commandPath('node')));
       // Only reach the network when we actually need to (npm missing/too old);
       // resolveNodeInstaller is timeout-bounded and returns null offline, which
       // simply drops the ladder to the native/manual rung.
       const nodeInstaller = npmAvailable ? null : await resolveNodeInstaller();
-      const rung = chooseInstallRung(installInfoForProvider(provider), npmAvailable, nodeInstaller);
+      const rung = chooseInstallRung(companion ?? installInfoForProvider(provider), npmAvailable, nodeInstaller);
       const res = ptyManager.spawn(
         {
           id: opts.id,
@@ -3488,7 +3497,9 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
           command: bin,
           cols: opts.cols,
           rows: opts.rows,
-          shellScript: buildMissingCliScript(bin, provider, npmAvailable, process.platform, nodeInstaller)
+          shellScript: companion
+            ? buildCompanionCliScript(companion, provider)
+            : buildMissingCliScript(bin, provider, npmAvailable, process.platform, nodeInstaller)
         },
         owner
       );

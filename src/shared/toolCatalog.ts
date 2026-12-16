@@ -121,7 +121,18 @@ export function toolCatalog(): ToolSpec[] {
       },
       docsUrl: p.docsUrl
     }));
-  return [...BASE_TOOLS, ...engines];
+  const companions: ToolSpec[] = AGENT_PROVIDER_PRESETS.flatMap((p) => p.companionCli ? [{
+    id: p.companionCli.bin,
+    bin: p.companionCli.bin,
+    label: `${p.companionCli.label} CLI`,
+    kind: 'prerequisite' as const,
+    why: `Required by the ${p.label} engine: it reads your plan usage for the header chip. Installed automatically when such an agent starts.`,
+    essential: false,
+    install: { posix: p.companionCli.command, win32: p.companionCli.command },
+    note: `After installing, sign in yourself: ${p.companionCli.loginCommand}`,
+    docsUrl: p.companionCli.docsUrl
+  }] : []);
+  return [...BASE_TOOLS, ...companions, ...engines];
 }
 
 /** A catalog row plus what we found on THIS machine. */

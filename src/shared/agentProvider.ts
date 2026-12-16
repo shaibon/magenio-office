@@ -156,6 +156,10 @@ export interface AgentProviderPreset {
    *  when undefined, the user is shown a manual instruction only and nothing is
    *  auto-run. MUST be a trusted, hardcoded constant — never user/manifest input. */
   installCommand?: string;
+  /** A second CLI Munder requires with this engine (Qwen: the plan-quota reader).
+   *  Installed like a missing engine when npm is usable; a failure never blocks
+   *  the agent. Trusted, hardcoded constants; no double-quotes, no apostrophes. */
+  companionCli?: ProviderInstallInfo & { bin: string; command: string; loginCommand: string };
   /** A SELF-CONTAINED installer that needs no Node/npm at all, per platform.
    *
    *  `installCommand` is `npm install -g …` for every provider, which silently
@@ -350,7 +354,11 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     initialPromptFlag: '-i',
     // qwen-code's Token Plan model for the orchestrator.
     recommendedOrchestratorModel: 'qwen3.8-max',
-    resumeFlag: '--resume' // id read from qwen's own chat files (qwenSession.ts)
+    resumeFlag: '--resume', // id read from qwen's own chat files (qwenSession.ts)
+    companionCli: {
+      bin: 'qwencloud', label: 'QwenCloud', command: 'npm install -g @qwencloud/qwencloud-cli',
+      loginCommand: 'qwencloud auth login', docsUrl: 'https://docs.qwencloud.com/api-reference/preparation/cli'
+    }
   },
   {
     // OpenCode — the TypeScript AI coding agent (opencode.ai / anomalyco/opencode,

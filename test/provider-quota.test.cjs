@@ -185,3 +185,26 @@ test('qwen plan: the official CLI percentage wins over the local count; no windo
   const [local] = await collectQuota(only, deps({ qwenPlan: async () => { throw new Error('boom'); }, qwenUsage: () => '' }));
   assert.deepEqual([local.kind, local.ok], ['tokens', true]);
 });
+
+// `tokenplan status` of CLI 1.9.0 on a real Individual Standard plan, 2026-12-16; ids removed.
+const REAL_PLAN = {
+  product: 'Token Plan Team Edition', diagnostics: [],
+  individual: {
+    edition: 'individual', status: 'active', type: 'token_plan_individual_standard', specCode: 'standard',
+    endAt: '2027-03-14T16:00:00.000Z', completeness: 'complete', diagnostics: [],
+    tiers: [{ tier: 'standard', windowType: 'monthly', usedPct: 26.006883741825, remainingPct: 73.993116258175, resetAt: '2027-01-14T11:51:02.000Z' }]
+  },
+  team: { edition: 'team', status: 'not_subscribed', seatSummaries: [], completeness: 'complete' }
+};
+
+test('qwen plan: the real CLI reply; signed out says so; a failed call keeps the last figure', async () => {
+  const only = { claude: false, codex: false, deepseek: false };
+  const at = () => Date.parse('2026-12-16T12:00:00Z');
+  const [chip] = await collectQuota(only, deps({ now: at, qwenPlan: async () => REAL_PLAN }));
+  assert.equal(Q.chipLabel(chip), 'Qwen 26%');
+  assert.equal(chip.windows[0].resetsAt, Date.parse('2027-01-14T11:51:02Z'));
+  const [out] = await collectQuota(only, deps({ now: at, qwenPlan: async () => 'login', qwenUsage: () => '' }), [chip]);
+  assert.deepEqual([out.kind, out.needsLogin], ['tokens', true]);
+  const [kept] = await collectQuota(only, deps({ now: () => at() + 60_000 }), [chip]);
+  assert.deepEqual(kept, chip);
+});

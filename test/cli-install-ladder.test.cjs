@@ -101,3 +101,17 @@ test('a hostile binary name cannot inject a command into the banner', () => {
   assert.ok(evil.some((l) => l.includes('xrm-rf')), 'sanitized to a bare identifier');
   assert.ok(!evil.some((l) => /rm -rf \//.test(l)));
 });
+
+test('companion CLI (qwencloud): runs the npm install, asks for a manual sign-in, never blocks the agent', () => {
+  const { buildCompanionCliScript } = loadTs('src/main/cliInstall.ts');
+  const { providerPreset } = loadTs('src/shared/agentProvider.ts');
+  const cli = providerPreset('qwen').companionCli;
+  for (const platform of ['darwin', 'win32']) {
+    const script = buildCompanionCliScript(cli, 'qwen', platform);
+    assert.match(script, /npm install -g @qwencloud\/qwencloud-cli/);
+    assert.match(script, /qwencloud auth login/);
+  }
+  // The script's own exit status is what arms the relaunch of the agent.
+  const fail = buildCompanionCliScript({ ...cli, command: 'false' }, 'qwen', 'darwin');
+  assert.equal(require('node:child_process').spawnSync('/bin/sh', ['-c', fail]).status, 0);
+});

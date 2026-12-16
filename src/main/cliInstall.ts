@@ -57,9 +57,9 @@ export function buildMissingCliScript(
   provider: AgentProvider,
   npmAvailable: boolean,
   platform: string = process.platform,
-  nodeInstaller?: NodeInstaller | null
+  nodeInstaller?: NodeInstaller | null,
+  info: ProviderInstallInfo = installInfoForProvider(provider, platform)
 ): string {
-  const info: ProviderInstallInfo = installInfoForProvider(provider, platform);
   const safeBin = (bin || provider).replace(/[^A-Za-z0-9._-]/g, '') || provider;
   const rung = chooseInstallRung(info, npmAvailable, nodeInstaller);
   // Only the rung that actually needs it gets the Node install spliced in.
@@ -191,4 +191,17 @@ export function buildMissingCliScript(
     );
   }
   return lines.join(String.fromCharCode(10));
+}
+
+/** The same banner-and-run script for an engine's companion CLI, plus the sign-in
+ *  it still needs: Munder never logs in for the user. Only used when npm works.
+ *  Exits 0 even when npm fails, so the agent itself always launches. */
+export function buildCompanionCliScript(
+  cli: ProviderInstallInfo & { bin: string; loginCommand: string },
+  provider: AgentProvider,
+  platform: string = process.platform
+): string {
+  const script = buildMissingCliScript(cli.bin, provider, true, platform, null, cli);
+  const hint = `echo   Then sign in yourself, in any terminal:  ${cli.loginCommand}`;
+  return platform === 'win32' ? `${script} & ${hint}` : `${script}\necho '  Then sign in yourself, in any terminal:  ${cli.loginCommand}'`;
 }

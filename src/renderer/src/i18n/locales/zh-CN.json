@@ -1840,7 +1840,8 @@
     "tokensMonth": "本月：{{tokens}} 个令牌，{{requests}} 次请求",
     "monthOfLimit": "已用 {{percent}}%（阈值 {{limit}} 令牌）",
     "monthProjected": "按当前速度月底约 {{tokens}} 个令牌",
-    "localCount": "仅为本机统计（Token Plan 模型），并非套餐的 Credits。如需官方百分比，请安装 qwencloud CLI 并运行：qwencloud auth login",
+    "localCount": "仅为本机统计（Token Plan 模型），并非套餐的 Credits。官方百分比来自 qwencloud CLI（Qwen 代理启动时安装）。",
+    "qwenLogin": "qwencloud 尚未登录。请在终端运行：qwencloud auth login",
     "monthly": "每月",
     "provider": {
       "claude": "Claude",
