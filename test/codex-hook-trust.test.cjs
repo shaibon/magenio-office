@@ -178,3 +178,19 @@ test('a hooks/list reply bigger than the pipe buffer arrives whole, even if code
     assert.equal((await listCodexHooksAsync(bin, base, base, process.execPath, process.env)).length, 300, name);
   }
 });
+
+// Codex reads a fast raw write as a paste and turns the Enter that follows into a newline,
+// so a typed inbox nudge is never submitted and the idle agent never wakes.
+test('paste-burst detection is off at the config root, replacing the user\'s own key', () => {
+  const { hive, dir } = setup(() => () => []);
+  const read = () => fs.readFileSync(path.join(hive['installCodexHooks'](dir, 'a1', ''), 'config.toml'), 'utf8');
+  assert.match(read(), /^disable_paste_burst = true\n/);
+  const userCfg = path.join(base, '.codex', 'config.toml');
+  fs.mkdirSync(path.dirname(userCfg), { recursive: true });
+  fs.writeFileSync(userCfg, 'model = "m"\ndisable_paste_burst = false\n\n[profiles.p]\ndisable_paste_burst = false\n');
+  try {
+    const cfg = read();
+    assert.match(cfg, /^disable_paste_burst = true\nmodel = "m"\n\n\[profiles\.p\]\ndisable_paste_burst = false\n/);
+    assert.equal(cfg.match(/^disable_paste_burst/gm).length, 2, 'root once, the profile table left alone');
+  } finally { fs.rmSync(userCfg); }
+});

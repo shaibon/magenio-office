@@ -3235,6 +3235,14 @@ export class HiveManager {
       const shim = this.shimPath();
       let config = existsSync(join(userHome, 'config.toml'))
         ? readFileSync(join(userHome, 'config.toml'), 'utf8') : '';
+      // Codex takes a fast raw write for a paste and turns the Enter that follows into a
+      // newline, so a typed inbox nudge is never submitted. Root key: it goes first, and
+      // the user's own root value is dropped (TOML rejects a duplicate).
+      const table = config.search(/^[ \t]*\[\[?[^\]\n]+\]\]?[ \t]*(#.*)?$/m);
+      const root = table < 0 ? config.length : table;
+      config = 'disable_paste_burst = true\n'
+        + config.slice(0, root).replace(/^[ \t]*disable_paste_burst[ \t]*=.*\n?/m, '')
+        + config.slice(root);
       let hookCommand = '';
       if (shim) {
         const events = ['PreToolUse', 'PostToolUse', 'Stop', 'SubagentStop',
