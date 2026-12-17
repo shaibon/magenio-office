@@ -319,6 +319,8 @@ export interface HarnessConfig {
   /** Per-server consent for the default MCP bundle, keyed by catalog id. Mirrors
    *  src/main/config.ts. */
   mcpDefaults?: { [id: string]: { enabled: boolean; agents?: string[]; command?: string; args?: string[]; url?: string; projects?: Record<string, { url?: string; agents?: string[] }> } };
+  /** Editor for ⇧-clicked file links. Absent = the system's default text editor. */
+  externalEditor?: 'system' | 'vscode' | 'phpstorm';
   /** Codex agent shell permissions (network / extra writable dirs / full access). Opt-in; absent = sandbox as before. See shared/codexSandbox.ts. */
   codexSandbox?: { networkAccess?: boolean; extraWritableDirs?: string[]; dangerFullAccess?: boolean };
   semanticMemory: boolean;
@@ -768,6 +770,12 @@ const api = {
   > => ipcRenderer.invoke('fs:writeFile', root, rel, content),
   /** v0.3.4: existence check for an absolute path (expands ~) — backs the
    *  terminal ⌘-click markdown flow. Metadata only, never contents. */
+  /** A path, `path:line:col` or file:// URL from agent text → the file it names, or null. */
+  resolveFileRef: (ref: string, bases: string[]): Promise<{
+    path: string; line?: number; col?: number; isFile: boolean; root: string;
+  } | null> => ipcRenderer.invoke('fs:resolveRef', ref, bases),
+  openInEditor: (path: string, line?: number, col?: number): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('fs:openInEditor', path, line, col),
   statAbs: (p: string): Promise<{ exists: boolean; isFile: boolean; path: string }> =>
     ipcRenderer.invoke('fs:statAbs', p),
   /** Show a path in the OS file browser (Finder / Explorer / the Linux default).
@@ -1100,7 +1108,7 @@ const api = {
   ideDock: (session: IdeSession): Promise<{ ok: boolean }> => ipcRenderer.invoke('ide:dock', session),
   ideSetDirty: (dirty: boolean): Promise<void> => ipcRenderer.invoke('ide:dirty', dirty),
   ideFocus: (): Promise<boolean> => ipcRenderer.invoke('ide:focus'),
-  ideOpenFile: (abs: string): Promise<boolean> => ipcRenderer.invoke('ide:openFile', abs),
+  ideOpenFile: (abs: string, line?: number, col?: number): Promise<boolean> => ipcRenderer.invoke('ide:openFile', abs, line, col),
   onIdeDetached: (cb: (detached: boolean) => void): (() => void) => {
     const listener = (_e: IpcRendererEvent, d: boolean) => cb(d);
     ipcRenderer.on('ide:detached', listener);
@@ -1119,8 +1127,8 @@ const api = {
     return () => ipcRenderer.removeListener('ide:closeRequested', listener);
   },
   /** IDE window only: "open in IDE" from another window while the IDE is detached. */
-  onIdeOpenFile: (cb: (abs: string) => void): (() => void) => {
-    const listener = (_e: IpcRendererEvent, abs: string) => cb(abs);
+  onIdeOpenFile: (cb: (abs: string, line?: number, col?: number) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, abs: string, line?: number, col?: number) => cb(abs, line, col);
     ipcRenderer.on('ide:openFile', listener);
     return () => ipcRenderer.removeListener('ide:openFile', listener);
   },

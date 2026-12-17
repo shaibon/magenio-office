@@ -31,6 +31,8 @@ import {
   modelForRole, OPS_STANDUP_MISSION, HEARTBEAT_MISSION, JIRA_POLL_MISSION, TRELLO_INTAKE_MISSION, COMPACT_MAINTENANCE_MISSION, type HarnessConfig, type ScheduledMission
 } from './config';
 import { listDir, readFileText, readFileBinary, writeFileText, statAbs, expandTilde } from './fs';
+import { resolveFileRef, editorCommand } from './fileRefs';
+import { classifyPathToken } from '../shared/terminalPaths';
 import { ideCloseAction, sanitizeIdeSession, type IdeSession } from '../shared/ideSession';
 import { activeWindowDelayMs, normalizeActiveWindow, normalizeWeekly, weeklyDelayMs } from '../shared/weeklySchedule';
 import {
@@ -2975,9 +2977,9 @@ ipcMain.handle('ide:focus', () => {
   ideWin!.focus();
   return true;
 });
-ipcMain.handle('ide:openFile', (_evt, abs: unknown) => {
+ipcMain.handle('ide:openFile', (_evt, abs: unknown, line: unknown, col: unknown) => {
   if (!ideAlive() || typeof abs !== 'string') return false;
-  ideWin!.webContents.send('ide:openFile', abs);
+  ideWin!.webContents.send('ide:openFile', abs, line, col);
   if (ideWin!.isMinimized()) ideWin!.restore();
   ideWin!.focus();
   return true;
@@ -4530,6 +4532,41 @@ ipcMain.handle('fs:statAbs', (_evt, p: unknown) => {
     return { exists: false, isFile: false, path: '' };
   }
   return statAbs(p);
+});
+
+/** A file reference in agent text: the caller's folders first, then the hive and every workspace. */
+ipcMain.handle('fs:resolveRef', (_evt, ref: unknown, bases: unknown) => {
+  if (typeof ref !== 'string' || ref.length > 4096) return null;
+  const root = hive.enabled() ? hive.root() : null;
+  const agents = root ? Object.values(hive.registry().agents ?? {}) : [];
+  return resolveFileRef(ref, [
+    ...(Array.isArray(bases) ? bases.slice(0, 8) : []),
+    ...(root ? [dirname(root), root] : []),
+    ...agents.map((a) => a?.cwd)
+  ]);
+});
+
+/** Open a text file in the configured external editor. Anything that is not text is only
+ *  revealed, and no shell is involved: see fs:revealPath for why that matters. */
+ipcMain.handle('fs:openInEditor', async (_evt, p: unknown, line: unknown, col: unknown) => {
+  if (typeof p !== 'string' || !p.length || p.length > 4096 || p.includes('\0')) {
+    return { ok: false, error: 'bad request' };
+  }
+  const st = await statAbs(p);
+  if (!st.exists) return { ok: false, error: 'not found' };
+  const cmd = st.isFile && classifyPathToken(st.path) !== 'reveal'
+    ? editorCommand(readConfig().externalEditor, st.path, line as number, col as number)
+    : null;
+  if (!cmd) { shell.showItemInFolder(st.path); return { ok: true }; }
+  const error = await new Promise<string | null>((done) => {
+    const child = spawn(resolveCliCommand(cmd.bin), cmd.args, {
+      detached: true, stdio: 'ignore', env: { ...process.env, PATH: userShellPath() }
+    });
+    child.once('error', (e) => done(e.message));
+    child.once('spawn', () => { child.unref(); done(null); });
+  });
+  if (error) { shell.showItemInFolder(st.path); return { ok: false, error }; }
+  return { ok: true };
 });
 
 /** Reveal a path in the OS file browser — Finder, Explorer, or whatever the

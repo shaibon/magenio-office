@@ -87,7 +87,7 @@ function extOf(token: string): string {
  * `C:\Users\x\a.ts` starts at the backslash, and a drive-less `\Users\x\a.ts`
  * then looks RELATIVE and gets joined onto the agent's cwd.
  */
-const PATH_TOKEN_RE = /(?:[A-Za-z]:[\\/])?[A-Za-z0-9_@.~/\\+-]*[A-Za-z0-9_@~/\\+-]\.[A-Za-z][A-Za-z0-9]{0,7}(?::\d+)?/g;
+const PATH_TOKEN_RE = /file:\/\/[^\s<>"'`()[\]{}|]+|(?:[A-Za-z]:[\\/])?[A-Za-z0-9_@.~/\\+-]*[A-Za-z0-9_@~/\\+-]\.[A-Za-z][A-Za-z0-9]{0,7}(?::\d+){0,2}/g;
 
 /** A fresh matcher. The regex is stateful (`g`), so callers must never share one. */
 export function pathTokenMatcher(): RegExp {
@@ -194,12 +194,38 @@ export function terminalLinkSpans(text: string): TerminalLinkSpan[] {
   return out.sort((a, b) => a.start - b.start);
 }
 
-/** Strip shell/prose wrapping and any trailing `:line` from a raw match. */
+/** A file reference split into the path and where to put the cursor. */
+export interface PathRef { path: string; line?: number; col?: number }
+
+/** Read `path`, `path:line[:col]` or a `file://` URL (with `#L12` too). Null for
+ *  any other scheme, a remote host, or nothing usable. */
+export function parsePathRef(raw: string): PathRef | null {
+  let s = raw.trim().replace(/^["'`([<]+/, '').replace(/["'`)\]>,.;:!?]+$/, '');
+  let line: number | undefined;
+  let col: number | undefined;
+  const at = /(?::(\d+)(?::(\d+))?|#L(\d+))$/.exec(s);
+  if (at) {
+    s = s.slice(0, at.index);
+    line = Number(at[1] ?? at[3]) || undefined;
+    col = Number(at[2]) || undefined;
+  }
+  if (/^file:\/\//i.test(s)) {
+    s = s.slice(7).replace(/^localhost(?=\/)/i, '');
+    if (!s.startsWith('/')) return null;
+    try { s = decodeURIComponent(s); } catch { return null; }
+  } else if (/^[a-z][a-z0-9+.-]+:/i.test(s)) {
+    return null; // https:, javascript:, ... (a drive letter is one character)
+  }
+  if (!s || s.length > 4096 || s.includes('\0')) return null;
+  return { path: s, ...(line ? { line } : {}), ...(col ? { col } : {}) };
+}
+
+/** Strip shell/prose wrapping and any trailing `:line[:col]` from a raw match. */
 export function stripPathToken(raw: string): string {
   return raw
     .replace(/^["'`([<]+/, '')
     .replace(/["'`)\]>,.;:]+$/, '')
-    .replace(/:(\d+)$/, '');
+    .replace(/(?::\d+){1,2}$/, '');
 }
 
 /**

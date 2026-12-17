@@ -334,6 +334,8 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     setOrchSpawnOn(next);
     stage({ orchestratorMaySpawn: next } as Partial<HarnessConfig>);
   };
+  // Where ⇧-clicked file links open.
+  const [externalEditor, setExternalEditor] = useState<'system' | 'vscode' | 'phpstorm'>(cfgX.externalEditor ?? 'system');
   // Codex shell permissions (opt-in; absent = sandbox with network off).
   const csInit = cfgX.codexSandbox ?? {};
   const [codexSb, setCodexSb] = useState<{ networkAccess: boolean; dangerFullAccess: boolean; dirs: string }>({
@@ -1319,6 +1321,32 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                             {LANGUAGES.map((l) => (
                               <option key={l.code} value={l.code}>{l.label}</option>
                             ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div style={{ height: 1, background: 'var(--cth-ink-300)' }} />
+
+                      {/* External editor for file links in agent output */}
+                      <div>
+                        <div style={sectionHead}>{t('settings.externalEditor.title')}</div>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                          <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                            {t('settings.externalEditor.desc')}
+                          </span>
+                          <select
+                            value={externalEditor}
+                            onChange={(e) => {
+                              const v = e.target.value as typeof externalEditor;
+                              setExternalEditor(v);
+                              stage({ externalEditor: v } as Partial<HarnessConfig>);
+                            }}
+                            style={slackInputStyle}
+                            aria-label={t('settings.externalEditor.title')}
+                          >
+                            <option value="system">{t('settings.externalEditor.system')}</option>
+                            <option value="vscode">VS Code</option>
+                            <option value="phpstorm">PhpStorm</option>
                           </select>
                         </div>
                       </div>

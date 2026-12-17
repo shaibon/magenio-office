@@ -227,7 +227,8 @@ export function AskMeTab() {
                   this card's mono face and turns a single newline into a break, so
                   a question with no markdown in it looks exactly as it did. */}
               <div dir={rtl ? 'auto' : undefined} style={{ fontSize: 15, lineHeight: '19px', color: 'var(--cth-ink-900)' }}>
-                <MarkdownPreview source={open.q} variant="card" />
+                <MarkdownPreview source={open.q} variant="card"
+                  fileBases={[t.repo, agents.find((a) => a.id === t.assignee)?.cwd].filter(Boolean).join('\n')} />
               </div>
 
               {/* answer box */}

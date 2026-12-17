@@ -370,6 +370,8 @@ export interface HarnessConfig {
   mcpDefaults?: {
     [id: string]: { enabled: boolean; agents?: string[]; roles?: string[]; command?: string; args?: string[]; url?: string; projects?: Record<string, { url?: string; agents?: string[] }> };
   };
+  /** Editor for ⇧-clicked file links. Absent = the system's default text editor. */
+  externalEditor?: 'system' | 'vscode' | 'phpstorm';
   /** Codex agent shell permissions (network / extra writable dirs / full access). Opt-in; absent = sandbox as before. See shared/codexSandbox.ts. */
   codexSandbox?: { networkAccess?: boolean; extraWritableDirs?: string[]; dangerFullAccess?: boolean };
   /** Enable semantic memory (MemPalace CLI). No-op if mempalace isn't installed. */
