@@ -300,6 +300,11 @@
       "unlimited": "unlimited",
       "blankUnlimited": "blank = unlimited"
     },
+    "externalEditor": {
+      "title": "File links",
+      "desc": "⌘-click a file path in a terminal, or click it in a card, to open it in Munder. Add Shift to open it here instead.",
+      "system": "System text editor"
+    },
     "codexSandbox": {
           "title": "Codex shell permissions",
           "network": "Network access for Codex shells",

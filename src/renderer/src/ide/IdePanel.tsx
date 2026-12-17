@@ -86,6 +86,7 @@ interface IdeTarget {
  *  ones that can disagree with what the user was actually looking at. */
 function pickIdeTarget(): IdeTarget {
   const s = useStore.getState();
+  if (s.ideRoot) return { agent: null, root: s.ideRoot, inferred: false };
   const byId = (id: string | null): Agent | null => (id ? s.agents.find((a) => a.id === id) ?? null : null);
   const named = byId(s.ideAgentId);
   if (named?.cwd) return { agent: named, root: named.cwd, inferred: false };
@@ -266,22 +267,30 @@ export function IdePanel({ mode = 'embedded', session = null }: { mode?: 'embedd
   // Entry point from elsewhere in the app ("open in IDE" on the file overlay):
   // consume the queued absolute path once the root is known, open it (preview
   // for markdown), then clear the queue slot so a later IDE open starts fresh.
-  const openAbs = useCallback((abs: string) => {
+  const [reveal, setReveal] = useState<{ rel: string; line: number; col?: number } | null>(null);
+  const openAbs = useCallback((abs: string, line?: number, col?: number) => {
     if (!root) return;
     const prefix = root.endsWith('/') ? root : `${root}/`;
-    if (!abs.startsWith(prefix)) return; // different workspace — tree still lets them browse
+    if (!abs.startsWith(prefix)) {
+      // Another workspace: this window keeps its tabs, the file goes to the external editor.
+      void window.cth.openInEditor(abs, line, col);
+      return;
+    }
     const rel = abs.slice(prefix.length);
     // Same routing as a tree click — an "open in IDE" on a screenshot must land
     // on the preview, not on a tab that refuses to display it.
     openEdit(rel);
-    if (isMarkdown(rel)) setMdViews((p) => ({ ...p, [rel]: 'preview' }));
+    // A line number means "show me that line", which only the source view can do.
+    if (isMarkdown(rel)) setMdViews((p) => ({ ...p, [rel]: line ? 'code' : 'preview' }));
+    setReveal(line ? { rel, line, col } : null);
   }, [root, openEdit]);
   useEffect(() => {
     if (!root) return;
     const abs = useStore.getState().ideInitialFile;
     if (!abs) return;
+    const at = useStore.getState().ideInitialAt;
     useStore.getState().setIdeInitialFile(null);
-    openAbs(abs);
+    openAbs(abs, at?.line, at?.col);
   }, [root, openAbs]);
 
   // Restored session: re-read what the other side could not carry (clean files,
@@ -763,6 +772,7 @@ export function IdePanel({ mode = 'embedded', session = null }: { mode?: 'embedd
                           <MonacoEditor
                             path={activeTab.rel}
                             value={buf.content}
+                            reveal={reveal?.rel === activeTab.rel ? reveal : undefined}
                             onChange={(v) => onEditChange(activeTab.rel, v)}
                             onSave={() => void save(activeTab.rel)}
                           />

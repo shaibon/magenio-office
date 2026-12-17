@@ -300,6 +300,11 @@
       "unlimited": "无限制",
       "blankUnlimited": "留空 = 无限制"
     },
+    "externalEditor": {
+      "title": "文件链接",
+      "desc": "在终端中 ⌘ 点击文件路径，或在卡片中点击它，即可在 Munder 中打开。加按 Shift 则在此处所选编辑器中打开。",
+      "system": "系统文本编辑器"
+    },
     "codexSandbox": {
           "title": "Codex shell 权限",
           "network": "允许 Codex shell 访问网络",

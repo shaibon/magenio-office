@@ -335,7 +335,11 @@ interface State {
    *  every file it opened was one click from "open in IDE" anyway. Everything
    *  that used to open it now comes here, so there is exactly one editor to fix
    *  when an editor bug shows up. */
-  openFileInIde: (absPath: string) => void;
+  openFileInIde: (absPath: string, at?: { line?: number; col?: number; root?: string }) => void;
+  /** Workspace for a file that sits in no agent's folder. */
+  ideRoot: string | null;
+  /** Where to put the cursor in `ideInitialFile`. */
+  ideInitialAt: { line: number; col?: number } | null;
   /** Open/close the IDE. `agentId` names the agent whose workspace it should
    *  show; omit it only when the caller truly has no specific agent (the IDE
    *  then falls back to the selection and says so in its title). */
@@ -696,6 +700,8 @@ export const useStore = create<State>((set, get) => ({
   fullscreenAgentId: focusOnLoad(initialPrefersFocusMode, initialSelectedId),
   prefersFocusMode: initialPrefersFocusMode,
   ideInitialFile: null,
+  ideRoot: null,
+  ideInitialAt: null,
   ideOpen: false,
   ideAgentId: null,
   ideDetached: false,
@@ -1024,7 +1030,7 @@ export const useStore = create<State>((set, get) => ({
       const id = restoreFocus(s.prefersFocusMode, s.fullscreenAgentId, s.agents, s.selectedId);
       return id === s.fullscreenAgentId ? s : { fullscreenAgentId: id };
     }),
-  openFileInIde: (absPath) => {
+  openFileInIde: (absPath, at) => {
     const s = get();
     // Resolve the OWNING agent here rather than in each caller: a terminal link
     // or a Files-tab click often has nothing selected, and the IDE would
@@ -1032,15 +1038,20 @@ export const useStore = create<State>((set, get) => ({
     const owner = s.agents.find((a) => absPath === a.cwd || absPath.startsWith(a.cwd + '/'));
     // The IDE is in its own window: send the file there rather than opening a
     // second embedded copy.
-    if (s.ideDetached) { void window.cth.ideOpenFile(absPath); return; }
-    set({ ideInitialFile: absPath, ideOpen: true, ideAgentId: owner?.id ?? null });
+    const line = at?.line;
+    if (s.ideDetached) { void window.cth.ideOpenFile(absPath, line, at?.col); return; }
+    set({
+      ideInitialFile: absPath, ideOpen: true, ideAgentId: owner?.id ?? null,
+      ideRoot: owner ? null : at?.root ?? null,
+      ideInitialAt: line ? { line, col: at?.col } : null
+    });
   },
   // Closing CLEARS the target: the id is scoped to one IDE session, and a stale
   // one left behind would silently win over the selection on the next open from
   // a caller that passes nothing.
   setIdeOpen: (open, agentId) => {
     if (open && get().ideDetached) { void window.cth.ideFocus(); return; }
-    set({ ideOpen: open, ideAgentId: open ? (agentId ?? null) : null });
+    set({ ideOpen: open, ideAgentId: open ? (agentId ?? null) : null, ideRoot: null });
   },
   setIdeDetached: (detached) => set({ ideDetached: detached }),
   dockIdeSession: (session) => set({ ideDetached: false, ideSession: session, ideOpen: true, ideAgentId: session.agent?.id ?? null }),

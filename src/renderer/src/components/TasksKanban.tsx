@@ -6,6 +6,7 @@ import { PixelBadge } from './PixelBadge';
 import { Icon } from './Icon';
 import { useStore } from '@/store/store';
 import { MarkdownPreview } from '@/markdown/MarkdownPreview';
+import { FileRefText } from '@/markdown/FileRefLink';
 import { useRtl } from '@/i18n/useDirection';
 
 /** A card on the task kanban. Mirrors HiveTask in the main/preload process —
@@ -27,6 +28,8 @@ export interface HiveTask {
   title: string;
   description?: string;
   assignee?: string;
+  /** The card's repository folder: where its relative file references point. */
+  repo?: string;
   status: 'todo' | 'doing' | 'blocked' | 'done';
   dependsOn: string[];
   priority: number;
@@ -90,6 +93,7 @@ export function parseTasks(raw: unknown): HiveTask[] {
       title: typeof t.title === 'string' ? t.title : '(untitled)',
       description: typeof t.description === 'string' ? t.description : undefined,
       assignee: typeof t.assignee === 'string' ? t.assignee : undefined,
+      repo: typeof t.repo === 'string' ? t.repo : undefined,
       status: (['todo', 'doing', 'blocked', 'done'] as const).includes(t.status as Status)
         ? (t.status as Status) : 'todo',
       dependsOn: Array.isArray(t.dependsOn) ? t.dependsOn.filter((d): d is string => typeof d === 'string') : [],
@@ -314,6 +318,8 @@ export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose 
   onAssign: () => void;
   onClose: () => void;
 }) {
+  const assigneeCwd = useStore((s) => s.agents.find((a) => a.id === task.assignee)?.cwd);
+  const fileBases = [task.repo, assigneeCwd].filter(Boolean).join('\n');
   const { t } = useTranslation();
   const rtl = useRtl();
   const col = COLUMNS.find((c) => c.key === task.status) ?? COLUMNS[0];
@@ -370,7 +376,9 @@ export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose 
               fontFamily: 'var(--cth-font-mono)', fontSize: 12, lineHeight: '18px',
               color: 'var(--cth-ink-900)', whiteSpace: 'pre-wrap', wordBreak: 'break-word'
             }} dir={rtl ? 'auto' : undefined}>
-              {task.description?.trim() || <span style={{ color: 'var(--cth-ink-300)' }}>{t('kanban.noDescription')}</span>}
+              {task.description?.trim()
+                ? <FileRefText text={task.description.trim()} bases={fileBases} />
+                : <span style={{ color: 'var(--cth-ink-300)' }}>{t('kanban.noDescription')}</span>}
             </div>
 
             {/* The human Q&A trail — every decision documented on the card.
@@ -391,7 +399,7 @@ export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose 
                     }}>
                       <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, flexShrink: 0, marginTop: 2 }}>Q</span>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <MarkdownPreview source={e.q} variant="card" />
+                        <MarkdownPreview source={e.q} variant="card" fileBases={fileBases} />
                       </div>
                     </div>
                     {e.a ? (
@@ -403,7 +411,7 @@ export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose 
                       }}>
                         <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, flexShrink: 0, marginTop: 2 }}>A</span>
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <MarkdownPreview source={e.a} variant="card" />
+                          <MarkdownPreview source={e.a} variant="card" fileBases={fileBases} />
                         </div>
                       </div>
                     ) : (

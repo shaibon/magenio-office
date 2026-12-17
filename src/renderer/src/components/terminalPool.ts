@@ -22,8 +22,9 @@ import { arabicJoinRanges } from '@/terminal/arabicJoiner';
 import { attachArabicSpacingFix } from '@/terminal/arabicSpacingFix';
 import { isArabicTerminalEnabled } from '@/terminal/arabicSetting';
 import {
-  classifyPathToken, isPathToken, stripPathToken, terminalLinkSpans, type PathAction
+  classifyPathToken, isPathToken, stripPathToken, terminalLinkSpans
 } from '@shared/terminalPaths';
+import { openFileRef, type FileRefHit } from './openFileRef';
 import {
   createTerminalRecoveryState,
   normalizePtyChunk,
@@ -926,26 +927,13 @@ export function disposeTerminal(ptyId: string): void {
 // v0.4.5 widened this from markdown-only to every path token. What each type
 // does lives in @shared/terminalPaths, not here — this file only knows how to
 // find tokens on a line and how to run the three verdicts.
-const mdStatCache = new Map<string, { isFile: boolean; path: string }>();
-
-function resolvePathCandidate(ptyId: string, raw: string): string | null {
-  const p = stripPathToken(raw);
-  if (!isPathToken(p)) return null;
-  if (p.startsWith('~/') || p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p)) return p;
-  // relative → resolve against the owning agent's cwd. Async store import keeps
-  // this module usable in the node test harness (no zustand/react at load).
-  const cwd = storeApi?.getState().agents.find((a) => a.ptyId === ptyId)?.cwd ?? null;
-  if (!cwd) return null;
-  return `${cwd}/${p.replace(/^\.\//, '')}`;
-}
-
 // The store is loaded lazily via dynamic import (resolved once, cached): a
 // static import would drag zustand/react into the node --test transpile of the
 // pure automation helpers that share this file's import graph.
 interface MdStoreShape {
   getState: () => {
     agents: Array<{ ptyId?: string; cwd: string }>;
-    openFileInIde: (absPath: string) => void;
+    openFileInIde: (absPath: string, at?: { line?: number; col?: number; root?: string }) => void;
   };
 }
 let storeApi: MdStoreShape | null = null;
@@ -953,34 +941,19 @@ void import('@/store/store')
   .then((m) => { storeApi = (m as unknown as { useStore: MdStoreShape }).useStore; })
   .catch(() => { /* store unavailable (tests) — link provider stays inert */ });
 
-/** Act on a verified path. `reveal` also takes any directory that reaches here:
- *  the IDE needs a file. A miss is silent by design — the token is agent output
- *  and may simply not exist.
- *
- *  Both non-reveal verdicts land in the IDE. The IDE already routes by type
- *  (Monaco for source, preview for markdown, the viewer for images), so this
- *  does not need to pass the verdict along — it only needs to know whether the
- *  file is ours to open at all. */
-async function activatePath(abs: string, action: PathAction): Promise<void> {
-  let hit = mdStatCache.get(abs);
-  if (!hit) {
-    const res = await window.cth.statAbs(abs).catch(() => null);
-    if (!res || !res.exists) return;
-    hit = { isFile: res.isFile, path: res.path };
-    if (mdStatCache.size > 500) mdStatCache.clear();
-    mdStatCache.set(abs, hit);
-  }
-  if (action === 'reveal' || !hit.isFile) {
-    void window.cth.revealPath(hit.path).catch(() => { /* file browser refused */ });
-    return;
-  }
-  storeApi?.getState().openFileInIde(hit.path);
+/** The file a path token names, resolved in the main process against the owning
+ *  agent's cwd first and then every known workspace. Null when there is none. */
+async function resolvePathCandidate(ptyId: string, raw: string): Promise<FileRefHit | null> {
+  if (!isPathToken(stripPathToken(raw))) return null;
+  const cwd = storeApi?.getState().agents.find((a) => a.ptyId === ptyId)?.cwd;
+  return window.cth.resolveFileRef(raw, cwd ? [cwd] : []).catch(() => null);
 }
 
 function registerMarkdownLinkProvider(term: Terminal, ptyId: string): void {
   try {
     term.registerLinkProvider({
       provideLinks(bufferLineNumber, callback) {
+        void (async () => {
         const line = term.buffer.active.getLine(bufferLineNumber - 1);
         const text = line ? line.translateToString(true) : '';
         // A URL host need not carry a dot (`https://localhost:3000/x`), so the
@@ -1012,20 +985,23 @@ function registerMarkdownLinkProvider(term: Terminal, ptyId: string): void {
             });
             continue;
           }
-          const abs = resolvePathCandidate(ptyId, span.raw);
-          if (!abs) continue;
+          // Underlined only when the file exists.
+          const hit = await resolvePathCandidate(ptyId, span.raw);
+          if (!hit) continue;
           const action = classifyPathToken(span.token);
           links!.push({
             range, text: span.raw,
             decorations: { underline: true, pointerCursor: true },
             activate: (event: MouseEvent | undefined) => {
               // ⌘/Ctrl+click only — a plain click must keep going to the TUI.
+              // With Shift it goes to the external editor instead.
               if (event && !(event.metaKey || event.ctrlKey)) return;
-              void activatePath(abs, action);
+              openFileRef(hit, action, !!event?.shiftKey);
             }
           });
         }
         callback(links && links.length ? links : undefined);
+        })().catch(() => callback(undefined));
       }
     });
   } catch { /* proposed API unavailable — feature silently off */ }

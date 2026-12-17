@@ -14,13 +14,15 @@
  * (IDE tab / overlay) opens them in context; everything else is inert.
  */
 import { memo, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useWorkspaceImage } from '@/hooks/useWorkspaceImage';
 import { isExternal, isRelativeMd, resolveLocalImageRel, resolveRel } from './mdLinks';
 import { remarkSoftBreaks } from './remarkSoftBreaks';
 import { rehypeAutoDir } from './rehypeAutoDir';
 import { useRtl } from '@/i18n/useDirection';
+import { remarkFileRefs, FILE_REF_PREFIX } from './remarkFileRefs';
+import { FileRefLink } from './FileRefLink';
 
 /** How the rendered markdown sits in its host.
  *  - `document` (default): a page — its own type scale, 72ch measure, page padding.
@@ -32,7 +34,9 @@ export type MarkdownVariant = 'document' | 'card';
 // Hoisted: a fresh array on every render would make react-markdown re-run the
 // whole pipeline even when nothing about the source changed.
 const DOC_PLUGINS = [remarkGfm];
-const CARD_PLUGINS = [remarkGfm, remarkSoftBreaks];
+const CARD_PLUGINS = [remarkGfm, remarkSoftBreaks, remarkFileRefs];
+/** file:// survives sanitising so a card link to it can be resolved; it is never navigated to. */
+const keepFileUrls = (url: string): string => (url.startsWith('file://') ? url : defaultUrlTransform(url));
 
 /** Per-block `dir="auto"`, for an RTL app language only — see the note at the
  *  `useRtl()` call site below. Frozen module constants so the prop identity is
@@ -52,10 +56,12 @@ export interface MarkdownPreviewProps {
   onOpenMarkdownLink?: (rel: string) => void;
   /** Page vs in-card rendering. Defaults to `document`. */
   variant?: MarkdownVariant;
+  /** Card variant: newline-separated folders that relative file references are read against. */
+  fileBases?: string;
 }
 
 export const MarkdownPreview = memo(function MarkdownPreview({
-  source, baseRel, root, onOpenMarkdownLink, variant = 'document'
+  source, baseRel, root, onOpenMarkdownLink, variant = 'document', fileBases
 }: MarkdownPreviewProps) {
   const card = variant === 'card';
   // Per-block direction, gated on the APP LANGUAGE rather than on the text.
@@ -72,9 +78,15 @@ export const MarkdownPreview = memo(function MarkdownPreview({
       <ReactMarkdown
         remarkPlugins={card ? CARD_PLUGINS : DOC_PLUGINS}
         rehypePlugins={rtl ? AUTO_DIR_PLUGINS : NO_PLUGINS}
+        urlTransform={card ? keepFileUrls : undefined}
         components={{
           a: ({ href, children }) => {
             const h = href ?? '';
+            if (card && h && !isExternal(h) && (h.startsWith(FILE_REF_PREFIX) || !h.startsWith('#'))) {
+              let ref = h.startsWith(FILE_REF_PREFIX) ? h.slice(FILE_REF_PREFIX.length) : h;
+              try { ref = decodeURIComponent(ref); } catch { /* a literal % in a name */ }
+              return <FileRefLink refText={ref} bases={fileBases}>{children}</FileRefLink>;
+            }
             const onClick = (e: React.MouseEvent) => {
               e.preventDefault();
               if (isExternal(h)) { void window.cth.openExternal?.(h); return; }
